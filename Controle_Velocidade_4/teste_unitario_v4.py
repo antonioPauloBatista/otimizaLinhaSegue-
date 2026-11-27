@@ -26,8 +26,8 @@ def test_slew_rate_e_motivo():
     assert ctrl.max_rampa_descida == 2520.0, f"Rampa descida esperada 2520.0, obtido {ctrl.max_rampa_descida}"
     assert ctrl.max_rampa_subida == 1020.0, f"Rampa subida esperada 1020.0, obtido {ctrl.max_rampa_subida}"
     
-    # Degrau de falta de entrada (B2 = 5%) -> Deve descer rápido com max_rampa_descida
-    v1, m1 = ctrl.calcular_velocidade(50, 5, 50, 50, v_in=60000, v_out=60000, delta_t_s=30, retornar_motivo=True)
+    # Degrau de falta de entrada (B2 = 0%) -> Deve descer rápido com max_rampa_descida
+    v1, m1 = ctrl.calcular_velocidade(50, 0, 50, 50, v_in=60000, v_out=60000, delta_t_s=30, retornar_motivo=True)
     delta_descida = 60000 - v1
     assert abs(delta_descida - 2520.0) < 1.0, f"Descida rápida falhou! Esperado 2520 CPH, variou {delta_descida} CPH."
     assert m1 == 10, f"Motivo incorreto para falta de entrada: {m1}"
@@ -583,7 +583,8 @@ def test_tempo_rampa_segundos_base_nominal_sem_sprint():
         velocidade_nominal=v_nom,
         v_atual_inicial=v_nom,
         tempo_rampa_subida_s=t_sub,
-        tempo_rampa_descida_s=t_desc
+        tempo_rampa_descida_s=t_desc,
+        min_mod=0.75
     )
     v_desc_1s, _ = ctrl_desc.calcular_velocidade(50, 5, 50, 50, v_in=0, v_out=v_nom, delta_t_s=1.0)
     delta_desc_1s = v_nom - v_desc_1s
@@ -791,7 +792,133 @@ def test_alternancia_topologia_3_vs_4_buffers():
     assert abs(v_3b - 94500.0) < 1.0, f"Em 3 buffers, B1 não deve restringir a linha: {v_3b}"
     print(f"  ✅ Modo 3 Buffers OK: B1 inexistente ignorado, Sprint livre a 94.500 CPH.")
 
+def test_desacoplamento_inteligente_travas_1_e_3():
+    """
+    Valida a correção industrial das Travas 1 e 3:
+    1. Trava 1 (Entrada): Com B2=48.7% (nível real da fábrica) e margem calibrada (12%), o Sprint é liberado.
+    2. Trava 3 (Saída Desacoplada): Mesmo com Pasteurizador reportando v_out=0 ou 47.250 CPH
+       (sensor desligado ou escala de túnel pela metade), se o buffer B3 estiver com folga (< 41%),
+       o Sprint é ativado com segurança sem ser travado por leituras falsas de jusante.
+    3. Proteção Ativa: Se B3 começar a acumular (B3 > 45%) com v_out lento, o Sprint é desarmado imediatamente.
+    """
+    print("Testando Correção Industrial das Travas 1 e 3 (Desacoplamento Inteligente e B2 Real)...")
+    ctrl = ControladorVelocidadeV4(
+        velocidade_nominal=92000,
+        fator_sprint=1.05,
+        v_atual_inicial=92000,
+        margem_sprint_b2_liga=12.0,
+        margem_sprint_b2_desliga=4.0
+    )
+
+    # 1. Caso Real da Linha 512: B2=48.7%, B3=10.0%, Enchedora=92k, Pasteurizador=47.250 CPH (ou 0 CPH)
+    v_sprint, m_sprint = ctrl.calcular_velocidade(
+        b1=50.0, b2=48.7, b3=10.0, b4=50.0,
+        v_in=92000, v_out=47250, v_atual=92000,
+        delta_t_s=10.0, retornar_motivo=True
+    )
+    assert ctrl.sprint_ativo is True, "FALHA: Sprint deveria estar ATIVO com B2=48.7% e B3=10% mesmo com Pasteurizador a 47.250 CPH!"
+    assert v_sprint > 92000, f"FALHA: Velocidade de setpoint deveria estar em sobremarcha (> 92k), obtido: {v_sprint}"
+    assert m_sprint == 1, f"FALHA: Motivo deveria ser 1 (SPRINT), obtido: {m_sprint}"
+    print(f"  ✅ Desacoplamento Inteligente OK: B2=48.7%, B3=10%, V_out=47.250 CPH -> Sprint ATIVADO com {v_sprint:.0f} CPH (Motivo {m_sprint})")
+
+    # 2. Caso com Pasteurizador Marcando 0 CPH (falha de tag com esteira B3 limpa):
+    v_zero, m_zero = ctrl.calcular_velocidade(
+        b1=50.0, b2=48.7, b3=10.0, b4=50.0,
+        v_in=92000, v_out=0, v_atual=92000,
+        delta_t_s=10.0, retornar_motivo=True
+    )
+    assert ctrl.sprint_ativo is True, "FALHA: Sprint deve manter-se ativo com B3 folgado mesmo com v_out=0!"
+    print(f"  ✅ Resiliência a Falha de Sensor OK: V_out=0 não impede sobremarcha quando B3 está desimpedido ({v_zero:.0f} CPH).")
+
+    # 3. Proteção Ativa contra Colisão: Se B3 acumular acima da folga (B3=50%) e V_out permanecer baixo (47k)
+    v_corte, m_corte = ctrl.calcular_velocidade(
+        b1=50.0, b2=48.7, b3=55.0, b4=50.0,
+        v_in=92000, v_out=47250, v_atual=92000,
+        delta_t_s=10.0, retornar_motivo=True
+    )
+    assert ctrl.sprint_ativo is False, "FALHA DE SEGURANÇA: Sprint deveria ser DESARMADO quando B3 acumulou (55%) com saída lenta!"
+    print(f"  ✅ Proteção Ativa de Saída OK: Com B3=55% e V_out lento, Sprint DESARMADO com segurança ({v_corte:.0f} CPH).")
+
+def test_modulacao_profunda_estagio_2():
+    print("\nTestando Estágio 2: Modulação Profunda e Balanço de Massa Ativo...")
+    vel_nom = 90000.0
+    
+    # 1. Instância com Estágio 2 Ativo (piso 65k = 0.722, limiar 75%)
+    ctrl = ControladorVelocidadeV4(
+        velocidade_nominal=vel_nom,
+        min_mod=0.900,               # Estágio 1: 81.000 CPH
+        min_mod_profundo=0.722,      # Estágio 2: 64.980 CPH (~65k)
+        habilitar_modulacao_profunda=True,
+        limiar_b3_ativacao_profunda=75.0,
+        v_atual_inicial=90000.0,
+        tempo_rampa_descida_s=5.0    # descida rápida para teste
+    )
+
+    # Cenário A: Operação Normal em Cruzeiro (B3=60%, B2=50%, V_out=90k)
+    v_norm, m_norm = ctrl.calcular_velocidade(
+        b1=50, b2=50, b3=60.0, b4=50,
+        v_in=vel_nom, v_out=vel_nom, v_atual=90000.0,
+        delta_t_s=10.0, retornar_motivo=True
+    )
+    assert v_norm >= 89900.0, f"FALHA: Em cruzeiro a velocidade deveria ser nominal (90k), obtido: {v_norm}"
+    print(f"  ✅ Cruzeiro Inalterado: B3=60%, V_out=90k -> Setpoint: {v_norm:.0f} CPH (Motivo {m_norm})")
+
+    # Cenário B: Estágio 1 (Modulação Leve) - B3=82% com Pasteurizador Normal (V_out=90k)
+    # Como o Pasteurizador está puxando garrafas normalmente, deve desacelerar apenas na modulação leve (85k), sem descer para 65k!
+    for _ in range(15):
+        v_est1, m_est1 = ctrl.calcular_velocidade(
+            b1=50, b2=50, b3=82.0, b4=50,
+            v_in=vel_nom, v_out=vel_nom, v_atual=ctrl.v_atual,
+            delta_t_s=10.0, retornar_motivo=True
+        )
+    assert 84500.0 <= v_est1 <= 87000.0, f"FALHA: Estágio 1 deveria estabilizar em ~85.900 CPH, obtido: {v_est1}"
+    assert m_est1 == 20, f"FALHA: Motivo deveria ser 20 (ACUMULO_SAIDA_B3), obtido: {m_est1}"
+    print(f"  ✅ Estágio 1 Mantido Leve: B3=82%, V_out=90k -> Setpoint: {v_est1:.0f} CPH (Motivo {m_est1} - ACUMULO_SAIDA_B3)")
+
+    # Cenário C: Estágio 2 (Modulação Profunda) - B3=88% com Pasteurizador Lento (V_out=35k)
+    # Deve desacelerar suavemente abaixo de 81k em direção a 65k!
+    for _ in range(15):
+        v_est2, m_est2 = ctrl.calcular_velocidade(
+            b1=50, b2=50, b3=88.0, b4=50,
+            v_in=vel_nom, v_out=35000.0, v_atual=ctrl.v_atual,
+            delta_t_s=10.0, retornar_motivo=True
+        )
+    assert 65000.0 <= v_est2 <= 70000.0, f"FALHA: Estágio 2 deveria descer para ~68.800 CPH quando Pasteurizador está a 35k, obtido: {v_est2}"
+    assert m_est2 == 26, f"FALHA: Motivo deveria ser 26 (GARGALO_CRITICO_JUSANTE_ESTAGIO2), obtido: {m_est2}"
+    print(f"  ✅ Estágio 2 Ativado sob Gargalo: B3=88%, V_out=35k -> Setpoint desceu para {v_est2:.0f} CPH (Motivo {m_est2} - GARGALO_CRITICO)")
+
+    # Cenário D: Retomada Suave (Pasteurizador volta a acelerar para 90k com B3 baixando para 60%)
+    for _ in range(15):
+        v_rec, m_rec = ctrl.calcular_velocidade(
+            b1=50, b2=50, b3=60.0, b4=50,
+            v_in=vel_nom, v_out=vel_nom, v_atual=ctrl.v_atual,
+            delta_t_s=10.0, retornar_motivo=True
+        )
+    assert v_rec >= 85000.0, f"FALHA: Velocidade deveria recuperar após alívio do gargalo, obtido: {v_rec}"
+    print(f"  ✅ Retomada Sincronizada OK: B3 aliviou para 60% -> Setpoint recuperou para {v_rec:.0f} CPH")
+
+    # Cenário E: Feature Flag de Segurança (habilitar_modulacao_profunda = False)
+    # Mesmo sob B3=92% e V_out=35k, o controlador DEVE travar estritamente em 81.000 CPH (comportamento legado V4.1)
+    ctrl_flag_off = ControladorVelocidadeV4(
+        velocidade_nominal=vel_nom,
+        min_mod=0.900,
+        habilitar_modulacao_profunda=False,
+        v_atual_inicial=90000.0,
+        tempo_rampa_descida_s=5.0
+    )
+    for _ in range(20):
+        v_off, m_off = ctrl_flag_off.calcular_velocidade(
+            b1=50, b2=50, b3=92.0, b4=50,
+            v_in=vel_nom, v_out=35000.0, v_atual=ctrl_flag_off.v_atual,
+            delta_t_s=10.0, retornar_motivo=True
+        )
+    assert v_off == 81000.0, f"FALHA DE REGRESSÃO: Com flag desligada, velocidade deveria travar em 81k, obtido: {v_off}"
+    assert m_off == 20, f"FALHA: Com flag desligada, motivo deve ser 20, obtido: {m_off}"
+    print(f"  ✅ Feature Flag Off (Zero Regressão): B3=92%, V_out=35k, Flag=False -> Piso estrito em {v_off:.0f} CPH (Motivo {m_off})")
+
 if __name__ == "__main__":
+    test_modulacao_profunda_estagio_2()
+    test_desacoplamento_inteligente_travas_1_e_3()
     test_topologia_sem_b1_sprint_desbloqueado()
     test_alternancia_topologia_3_vs_4_buffers()
     test_sincronizacao_estrita_fator_sobremarcha()

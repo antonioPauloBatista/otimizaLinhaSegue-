@@ -23,8 +23,13 @@ Para aplicar esta metodologia em qualquer máquina ou linha, devem ser registrad
 | **`velocidade_real_cph`** | Float | Velocidade física medida pelo sensor da máquina. |
 | **`segue_habilitado`** | Booleano | `True` se o controle otimizador está atuando; `False` se está no CLP nativo. |
 | **`velocidade_maquina_sem_controle_cph`** | Float | Setpoint padrão que a máquina tentaria usar sem o otimizador. |
+| **`b2_pct`** (ou `buffer_montante`) | Float | Nível de ocupação percentual da esteira de entrada (0 a 100%). |
 | **`b3_pct`** (ou `buffer_jusante`) | Float | Nível de ocupação percentual da esteira à frente da máquina (0 a 100%). |
+| **`b1_pct`** (buffer extremo montante) | Float | Opcional: Nível do buffer anterior (Lavadora/DPL). Detectado automaticamente. |
+| **`b4_pct`** (buffer extremo jusante) | Float | Opcional: Nível do buffer seguinte (Empacotadora). Detectado automaticamente. |
+| **`v_in_cph`** / **`v_out_cph`** | Float | Opcional: Velocidade física das máquinas vizinhas (montante e jusante). |
 | **`trava_entrada_int`** | Inteiro | `0` = Esteira livre para passar produto; `1` = Trava atuada bloqueando fluxo. |
+| **`status_maquina_int`** | Inteiro | Código LMS do CLP: `8` = Falta, `16` = Acúmulo, `128` = Rodando, `1024` = Falha mecânica. |
 
 ---
 
@@ -33,28 +38,28 @@ Para aplicar esta metodologia em qualquer máquina ou linha, devem ser registrad
 ### Etapa 1: Normalização por Taxa Horária (Produção Real)
 Quando os períodos de teste têm durações diferentes (ex: 114 min sem controle vs 77 min com controle), calcula-se a taxa horária equivalente em Garrafas por Hora (CPH):
 
-$$\text{Fração de Hora por Amostra } (\Delta t) = \frac{\text{Intervalo de Amostragem (s)}}{3600}$$
-
-$$\text{Volume de Garrafas} = \sum \left( \text{velocidade\_real\_cph} \times \Delta t \right)$$
-
-$$\text{Taxa Horária (CPH)} = \frac{\text{Volume de Garrafas}}{\text{Tempo Total em Horas}} = \text{Média}(\text{velocidade\_real\_cph})$$
+- Fração de Hora por Amostra (dt_h) = Intervalo de Amostragem em Segundos / 3600
+- Volume de Garrafas = Soma(velocidade_real_cph * dt_h)
+- Taxa Horária (CPH) = Volume de Garrafas / Tempo Total em Horas = Média(velocidade_real_cph)
 
 ---
 
-### Etapa 2: Determinação do Ponto de Estresse de Buffer ($B_{limite}$)
-Para isolar fatores externos (como paradas de máquinas vizinhas), determina-se o limiar crítico onde a esteira entra em risco de colapso:
-1. Analisa-se o nível de buffer em que a trava de entrada começa a fechar com frequência.
-2. No caso da enchedora sob o Segue v4, esse ponto crítico ocorre em **$B3 \ge 70\%$** (parâmetro de alerta de acúmulo).
-3. Em outros modelos, adota-se o percentual onde a máquina nativa começa a rastejar (geralmente entre 60% e 80%).
+### Etapa 2: Determinação do Ponto de Estresse de Buffer e Isolamento de Causas Externas
+Para isolar fatores externos (como quebras mecânicas em máquinas vizinhas), a auditoria aplica a seguinte árvore de decisão física:
+1. **Falha Mecânica Interna da Máquina (LMS 1024):** Descarte imediato do cálculo de ganho do controle.
+2. **Parada da Máquina à Frente (Vout <= 1.000 CPH ou B4 >= 85%):** Descarte imediato. Quando a máquina à frente para e o buffer esgota, a enchedora é obrigada a parar; o Segue não tem como evitar.
+3. **Parada da Máquina de Trás (Vin <= 1.000 CPH ou B1 <= 10% quando ativo):** Descarte imediato. Se não entram garrafas da fábrica, a parada é por falta externa inevitável.
+4. **Ponto Crítico Evitável pelo Segue (Máquinas vizinhas rodando):**
+   - Buffer de saída B3 >= 73.66% ou LMS 16: enchedora bateu no teto por excesso de velocidade manual -> 100% EVITÁVEL pelo Segue.
+   - Buffer de entrada B2 <= 28.35% ou LMS 8: enchedora secou a entrada mais rápido que a esteira supria -> 100% EVITÁVEL pelo Segue.
 
 ---
 
 ### Etapa 3: Cálculo do Ganho sob Condição Idêntica
-Filtram-se apenas os instantes em que a esteira esteve sob estresse severo ($Buffer \ge B_{limite}$) nos dois cenários:
+Filtram-se apenas os instantes em que a esteira esteve sob estresse severo (Buffer >= B_limite) nos dois cenários:
 
-$$\text{Ganho sob Gargalo (CPH)} = \text{Média}(V_{real}[\text{Com Controle, } B \ge B_{limite}]) - \text{Média}(V_{real}[\text{Sem Controle, } B \ge B_{limite}])$$
-
-$$\text{Ganho Percentual sob Gargalo (\%)} = \left(\frac{\text{Ganho sob Gargalo}}{\text{Média}(V_{real}[\text{Sem Controle, } B \ge B_{limite}])}\right) \times 100$$
+- Ganho sob Gargalo (CPH) = Média(V_real[Com Controle, B >= B_limite]) - Média(V_real[Sem Controle, B >= B_limite])
+- Ganho Percentual sob Gargalo (%) = (Ganho sob Gargalo / Média(V_real[Sem Controle, B >= B_limite])) * 100
 
 ---
 

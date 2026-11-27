@@ -223,6 +223,7 @@ class GravadorGrafanaV4:
         limiar_parada_cph: float = 10000.0,
         timestamp_s: Optional[int] = None,
         status_maquina: bool = True,
+        status_maquina_codigo: Optional[int] = None,
         v_sem_controle: Optional[float] = None,
         trava_entrada: Optional[bool] = None
     ) -> str:
@@ -260,6 +261,20 @@ class GravadorGrafanaV4:
         val_trava_int = 1 if trava_entrada is True else 0
         tags["trava_entrada"] = "1" if val_trava_int == 1 else "0"
 
+        # Status Operacional da Máquina (LMS / PackML: 8=FALTA, 16=ACUMULO, 128=RODANDO, 1024=FALHA)
+        st_cod = int(status_maquina_codigo) if status_maquina_codigo is not None else (128 if status_maquina else 0)
+        if st_cod == 8 or (st_cod & 8):
+            st_desc = "FALTA"
+        elif st_cod == 16 or (st_cod & 16):
+            st_desc = "ACUMULO"
+        elif st_cod == 1024 or (st_cod & 1024):
+            st_desc = "FALHA"
+        elif st_cod == 128 or (st_cod & 128):
+            st_desc = "RODANDO"
+        else:
+            st_desc = "OUTRO"
+        tags["status_maquina_desc"] = st_desc
+
         fields = {
             "b1_pct": float(b1),
             "b2_pct": float(b2),
@@ -280,6 +295,8 @@ class GravadorGrafanaV4:
             "acao_recomendada": str(motivo_info.get("acao_recomendada", "")),
             "maquina_ligada": maquina_rodando,
             "status_maquina": bool(status_maquina),
+            "status_maquina_int": int(st_cod),
+            "status_maquina_desc": str(st_desc),
             "heartbeat_counter": int(heartbeat_counter),
             "total_eventos_opc": int(total_eventos_opc),
             "hb_status": str(hb_status),

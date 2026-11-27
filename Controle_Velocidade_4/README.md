@@ -403,4 +403,3 @@ python3 Controle_Velocidade_4/teste_sincronizacao_configs.py
   * Paridade de tags e velocidades nominais entre arquivos.
   * Consistência de limites físicos e rampas mecânicas.
   * Consistência do flag `tem_b1` entre a configuração de buffers e a função de controle.
-

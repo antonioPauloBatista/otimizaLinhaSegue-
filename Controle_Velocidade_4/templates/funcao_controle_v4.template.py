@@ -30,7 +30,10 @@ class ControladorVelocidadeV4:
                  margem_sprint_b2_desliga=8.7,
                  tempo_minimo_sprint_s=0.0,
                  alpha_ewma=None,
-                 min_mod=None):
+                 min_mod=None,
+                 min_mod_profundo=None,
+                 habilitar_modulacao_profunda=True,
+                 limiar_b3_ativacao_profunda=None):
         # A velocidade de referência para o tempo de rampa mecânica é a Velocidade Máxima Nominal (vel_nom).
         # Conforme diretriz de automação e segurança: NUNCA se utiliza a sobremarcha/sprint como base da rampa.
         self.vel_nom = float(velocidade_nominal)
@@ -44,6 +47,9 @@ class ControladorVelocidadeV4:
         self.antecip_b1 = float(__ANTECIP_B1_OPT__) if self.tem_b1 and __ANTECIP_B1_OPT__ is not None else None
         self.antecip_b4 = __ANTECIP_B4_OPT__
         self.min_mod = float(min_mod) if min_mod is not None else __MIN_MOD_OPT__
+        self.min_mod_profundo = float(min_mod_profundo) if min_mod_profundo is not None else 0.722
+        self.habilitar_modulacao_profunda = bool(habilitar_modulacao_profunda)
+        self.limiar_b3_profundo = float(limiar_b3_ativacao_profunda) if limiar_b3_ativacao_profunda is not None else max(75.0, self.b3_lim)
         self.peso_retomada = __PESO_RETOMADA_OPT__
         self.fator_sprint = float(fator_sprint) if fator_sprint is not None else float(__FATOR_SPRINT_OPT__)
         self.margem_sprint_b2_liga = float(margem_sprint_b2_liga)
@@ -291,7 +297,9 @@ class ControladorVelocidadeV4:
         # 3. Lógica Fuzzy Takagi-Sugeno
         v_nom = self.vel_nom
         v_sprint = self.vel_nom * self.fator_sprint
-        v_reduz = self.vel_nom * self.min_mod
+        v_reduz_leve = self.vel_nom * self.min_mod
+        v_reduz_profundo = self.vel_nom * self.min_mod_profundo
+        v_reduz = v_reduz_leve
 
         b2_baixo  = rampa_trapezoidal(self.b2_f, -1, 0, self.b2_lim - self.rampa_b2, self.b2_lim)
         b2_normal = rampa_trapezoidal(self.b2_f, self.b2_lim - self.rampa_b2, self.b2_lim, 100, 101)
@@ -313,8 +321,10 @@ class ControladorVelocidadeV4:
         # Balanço de massa e capacidade de escoamento na saída:
         # Se o Pasteurizador (v_out) está puxando garrafas a plena carga (v_out >= 0.90 * v_nom),
         # a taxa de esvaziamento da esteira B3 compensa a produção da Enchedora.
-        # A modulação preventiva só deve atuar se houver déficit de escoamento ou se B3 atingir nível crítico.
-        deficit_escoamento_saida = max(0.0, min(1.0, (v_nom - v_out) / (0.25 * v_nom))) if v_out < v_nom else 0.0
+        # Desacoplamento Inteligente: a modulação preventiva só deve atuar se B3 começar a acumular (B3 >= 40%)
+        # ou atingir nível crítico. Com B3 livre, a Enchedora tem amortecimento volumétrico independente.
+        limiar_folga_b3 = min(50.0, max(35.0, 0.55 * self.b3_lim))
+        deficit_escoamento_saida = max(0.0, min(1.0, (v_nom - v_out) / (0.25 * v_nom))) if (v_out < v_nom and self.b3_f >= limiar_folga_b3) else 0.0
 
         # Regra R3 com Trava Rígida de Teto mecânica (se B3 >= 80%, prioridade absoluta para desaceleração)
         if self.b3_f >= 80.0:
@@ -325,8 +335,24 @@ class ControladorVelocidadeV4:
             w_saida_cheia = b3_alto * urgencia_b3 * (1.0 - self.peso_retomada * mu_acelerando)
             w_retomada = b3_alto * (self.peso_retomada * mu_acelerando)
 
+        # ESTÁGIO 2: MODULAÇÃO PROFUNDA / BALANÇO DE MASSA ATIVO (Gargalo Severo de Jusante)
+        # Atua exclusivamente quando B3 está crítico (>= limiar_b3_profundo) E
+        # a máquina jusante está lenta (v_out < 0.70 * v_nom) ou B3 acumula perigosamente (>= 85%).
+        w_mod_profunda = 0.0
+        if self.habilitar_modulacao_profunda and self.b3_f >= self.limiar_b3_profundo:
+            mu_b3_critico = rampa_trapezoidal(self.b3_f, self.limiar_b3_profundo, min(95.0, self.limiar_b3_profundo + 10.0), 100.0, 101.0)
+            mu_saida_lenta = max(0.0, min(1.0, (0.70 * v_nom - v_out) / (0.20 * v_nom))) if v_out < 0.70 * v_nom else 0.0
+            if self.b3_f >= 85.0:
+                urgencia_profunda = max(mu_saida_lenta, min(1.0, (self.b3_f - 85.0) / 10.0))
+            else:
+                urgencia_profunda = mu_saida_lenta
+            w_mod_profunda = mu_b3_critico * urgencia_profunda * (1.0 - self.peso_retomada * mu_acelerando)
+
+        # Estágio 1 atua no peso restante de saída:
+        w_saida_leve = max(0.0, w_saida_cheia - w_mod_profunda)
+
         # Regra Feedforward B4 acoplada ao Pasteurizador:
-        # B4 fica depois do Pasteurizador. Se o Pasteurizador não desacelerou, B4 não estrangula a Enchedora diretamente.
+        # B4 fica depois do Pasteurizador. Se o Pasteurizador não desacelerou ou B3 está com folga, B4 não estrangula a Enchedora.
         w_ff_b4 = b4_alerta * deficit_escoamento_saida if self.b3_f < 75.0 else b4_alerta
 
         # Condição de Sprint / Sobrevelocidade com Histerese e Anti-Hunting (desacoplada de v_in):
@@ -345,20 +371,28 @@ class ControladorVelocidadeV4:
         # Condição obrigatória: enchedora em regime nominal pleno (v_maquina >= 0.98 * v_nom).
         trava_sprint_bloqueado = (v_maquina < 0.98 * v_nom)
 
-        # Condição de entrada no Sprint (Buffer de entrada folgado, saída livre, pasteurizador pleno e enchedora a 100% nominal):
+        # DESACOPLAMENTO INTELIGENTE DA TRAVA 3:
+        # A saída está apta para sobrevelocidade se o buffer B3 estiver folgado (capacidade de absorção livre)
+        # OU se a máquina jusante estiver operando a plena carga (v_out >= 0.85 * v_nom):
+        b3_folgado = (self.b3_f <= limiar_folga_b3)
+        escoamento_saida_pleno = (v_out >= 0.85 * v_nom)
+        saida_apta_sprint = b3_folgado or escoamento_saida_pleno
+
+        # Condição de entrada no Sprint (Buffer de entrada folgado, saída livre/folgada e enchedora a 100% nominal):
         cond_entrada_sprint = (
             (self.b2_f >= b2_liga) and
             (self.b3_f <= b3_liga) and
-            (v_out >= 0.85 * v_nom) and
+            saida_apta_sprint and
             (not trava_sprint_bloqueado)
         )
 
         # Condição crítica de desativação imediata (segurança de processo):
-        # Desliga se buffers consolidados entrarem em zona de perigo, saída desacelerar ou enchedora cair abaixo de 95% nominal
+        # Desliga se buffers consolidados entrarem em zona de perigo, saída acumular sem escoamento,
+        # ou se a enchedora cair abaixo de 95% nominal
         cond_corte_imediato = (
             (self.b2_f <= self.b2_lim) or
             (self.b3_f >= self.b3_lim) or
-            (v_out < 0.70 * v_nom) or
+            (not b3_folgado and v_out < 0.70 * v_nom) or
             (v_maquina < 0.95 * v_nom)
         )
 
@@ -371,7 +405,7 @@ class ControladorVelocidadeV4:
             cond_saida_histerese = (
                 (self.b2_f < b2_desliga) or
                 (self.b3_f > b3_desliga) or
-                (v_out < 0.85 * v_nom) or
+                (not saida_apta_sprint) or
                 (v_maquina < 0.98 * v_nom)
             )
             # Desativação imediata para emergências críticas de processo (buffer vazio, saída entupida, desaceleração drástica).
@@ -383,26 +417,31 @@ class ControladorVelocidadeV4:
         w_sprint = 1.0 if self.sprint_ativo else 0.0
         w_normal = min(b2_normal, b3_normal) * (1.0 - w_sprint)
 
-        num = (b2_baixo * v_reduz) + (w_saida_cheia * v_reduz) + (w_retomada * v_nom) + (w_ff_b4 * v_reduz) + (w_normal * v_nom) + (w_sprint * v_sprint)
-        den = b2_baixo + w_saida_cheia + w_retomada + w_ff_b4 + w_normal + w_sprint
+        num = (b2_baixo * v_reduz_leve) + (w_saida_leve * v_reduz_leve) + (w_mod_profunda * v_reduz_profundo) + (w_retomada * v_nom) + (w_ff_b4 * v_reduz_leve) + (w_normal * v_nom) + (w_sprint * v_sprint)
+        den = b2_baixo + w_saida_leve + w_mod_profunda + w_retomada + w_ff_b4 + w_normal + w_sprint
         if self.tem_b1 and b1_alerta > 0.0:
-            num += (b1_alerta * v_reduz)
+            num += (b1_alerta * v_reduz_leve)
             den += b1_alerta
 
         v_alvo = v_nom if den == 0 else num / den
         v_teto_sprint = v_nom if trava_sprint_bloqueado else v_sprint
-        v_alvo = max(v_reduz, min(v_teto_sprint, v_alvo))
+        v_piso_efetivo = (
+            min(v_reduz_leve, v_reduz_profundo)
+            if (self.habilitar_modulacao_profunda and w_mod_profunda > 0.01)
+            else v_reduz_leve
+        )
+        v_alvo = max(v_piso_efetivo, min(v_teto_sprint, v_alvo))
 
         # 4. Limitador de Rampa Mecânica (Slew Rate) com Banda Morta na Entrada (sem congelamento assintótico)
         v_ant = self.v_atual
         if self.v_atual <= 0.0:
-            self.v_atual = min(v_alvo, v_reduz)
+            self.v_atual = min(v_alvo, v_piso_efetivo)
             self.v_alvo_estabilizado = self.v_atual
         else:
             if self.v_alvo_estabilizado is None:
                 self.v_alvo_estabilizado = v_alvo
             else:
-                if abs(v_alvo - self.v_alvo_estabilizado) >= self.banda_morta or v_alvo >= v_nom - 1.0 or v_alvo <= v_reduz + 1.0 or mu_acelerando > 0.0:
+                if abs(v_alvo - self.v_alvo_estabilizado) >= self.banda_morta or v_alvo >= v_nom - 1.0 or v_alvo <= v_piso_efetivo + 1.0 or mu_acelerando > 0.0:
                     self.v_alvo_estabilizado = v_alvo
 
             alvo_execucao = self.v_alvo_estabilizado
@@ -436,7 +475,9 @@ class ControladorVelocidadeV4:
             m_id = 0   # NORMAL_FULL
         else:
             # Modulação ativa abaixo da nominal
-            if self.b2_f < self.b2_lim and self.b3_f > self.b3_lim:
+            if self.habilitar_modulacao_profunda and w_mod_profunda > 0.05 and v_final <= v_reduz_leve + 500.0:
+                m_id = 26  # GARGALO_CRITICO_JUSANTE_ESTAGIO2
+            elif self.b2_f < self.b2_lim and self.b3_f > self.b3_lim:
                 m_id = 30  # CONFLITO_ENTRADA_SAIDA
             elif self.b3_f > self.b3_lim and trend_vout > 20.0 and self.b3_f <= 80.0:
                 m_id = 25  # RETOMADA_ACELERANDO_SAIDA
@@ -446,7 +487,7 @@ class ControladorVelocidadeV4:
                 m_id = 20  # ACUMULO_SAIDA_B3
             elif self.b2_f < self.b2_lim:
                 m_id = 10  # FALTA_ENTRADA_B2
-            elif v_out < 0.85 * v_nom:
+            elif v_out < 0.85 * v_nom and self.b3_f >= limiar_folga_b3:
                 m_id = 80  # MAQUINA_SAIDA_LENTA
             elif v_in < 0.85 * v_nom:
                 m_id = 70  # MAQUINA_ENTRADA_LENTA

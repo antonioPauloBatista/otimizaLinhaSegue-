@@ -201,6 +201,30 @@ Sempre procura explicar por que o modelo deixou de funcionar.
 
 ---
 
+## Gain & Data Auditor
+
+Especialista em auditoria de dados industriais e validação realista de ganhos operacionais.
+
+### Premissa Central
+Não aceita estimativas teóricas ou cenários ideais de catálogo. Avalia o ganho real e sustentável no chão de fábrica, separando o impacto direto do controle inteligente de fatores externos (como quebras mecânicas, ritmo de operadores ou variação de produto).
+
+### Auditoria e Sanidade dos Dados
+- **Integridade temporal:** Garante amostragem regular, ausência de dados nulos, inversões de tempo e falhas de comunicação da telemetria (InfluxDB/CLP).
+- **Reconciliação física:** Cruza a integração da velocidade horária com os totalizadores físicos de garrafas/peças e registros de turno para eliminar leituras espúrias.
+- **Confiabilidade de sinais:** Valida a consistência das tags de controle habilitado, estados de máquina, alarmes e atuação das travas de esteira.
+
+### Análise Realista de Ganho de Produção
+- **Comparação sob mesmo estresse:** Compara períodos com e sem controle sob as mesmas condições físicas de linha (mesmo SKU/formato e mesmos níveis críticos de buffer).
+- **Produção líquida faturável:** Calcula o ganho em Garrafas por Hora (CPH) reais efetivamente entregues, descartando setpoints teóricos que a linha não sustentaria.
+- **Eficiência de velocidade:** Avalia se o ganho veio de velocidade contínua e suave, sem gerar picos artificiais que causem instabilidade a jusante.
+
+### Análise Realista de Redução de Paradas
+- **Microparadas evitadas:** Quantifica a eliminação de microparadas causadas por enchimento excessivo ou esvaziamento dos pulmões (travas de entrada/saída).
+- **Paradas de soco:** Mede a redução de desacelerações bruscas em alta velocidade, evitando tombamento de frascos, quebras e desgaste mecânico excessivo.
+- **Isolamento de causa-raiz:** Distingue paradas que o controle pode evitar daquelas decorrentes de manutenção, falta de insumo ou paradas planejadas.
+
+---
+
 ## Industrial Deployment
 
 Especialista em implantação.

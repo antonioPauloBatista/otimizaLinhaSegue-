@@ -1,0 +1,777 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Simulador Interativo: Regras do Segue (Linha de Envase)</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+    body { background-color: #0b0f19; color: #f8fafc; padding: 18px; display: flex; flex-direction: column; align-items: center; }
+    .container { max-width: 1200px; width: 100%; }
+
+    /* Header */
+    .header { background: linear-gradient(135deg, #1e293b, #0f172a); border: 2px solid #3b82f6; border-radius: 12px; padding: 16px 24px; margin-bottom: 16px; display: flex; justify-content: space-between; align-items: center; box-shadow: 0 10px 25px rgba(0,0,0,0.5); flex-wrap: wrap; gap: 12px; }
+    .header-left h1 { font-size: 22px; color: #60a5fa; text-transform: uppercase; letter-spacing: 1px; }
+    .header-left p { font-size: 13px; color: #94a3b8; margin-top: 4px; }
+    
+    .header-actions { display: flex; align-items: center; gap: 12px; }
+    .lang-switch { display: flex; background: #0f172a; border: 1px solid #334155; border-radius: 8px; overflow: hidden; }
+    .lang-btn { background: transparent; border: none; padding: 7px 14px; color: #94a3b8; font-size: 12px; font-weight: bold; cursor: pointer; transition: all 0.2s; display: flex; align-items: center; gap: 6px; }
+    .lang-btn.active { background: #2563eb; color: #ffffff; }
+    .badge-sim { background: #10b981; color: #042f2e; font-weight: bold; padding: 8px 14px; border-radius: 6px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.5px; white-space: nowrap; }
+
+    /* Painel de Botões de Cenários */
+    .controls-panel { background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+    .controls-title { font-size: 13px; font-weight: bold; color: #94a3b8; text-transform: uppercase; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
+    .btn-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+
+    .scenario-btn { background: #0f172a; border: 2px solid #334155; border-radius: 8px; padding: 12px 14px; color: #e2e8f0; font-size: 13px; font-weight: bold; cursor: pointer; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; transition: all 0.2s ease; text-align: left; }
+    .scenario-btn:hover { border-color: #60a5fa; transform: translateY(-2px); box-shadow: 0 6px 15px rgba(0,0,0,0.4); }
+    .scenario-btn.active { border-width: 2px; }
+
+    .btn-p0.active { background: #064e3b; border-color: #10b981; color: #a7f3d0; box-shadow: 0 0 15px rgba(16,185,129,0.3); }
+    .btn-p1.active { background: #7f1d1d; border-color: #ef4444; color: #fecaca; box-shadow: 0 0 15px rgba(239,68,68,0.3); }
+    .btn-p5.active { background: #713f12; border-color: #eab308; color: #fef08a; box-shadow: 0 0 15px rgba(234,179,8,0.3); }
+    .btn-p7.active { background: #7c2d12; border-color: #f97316; color: #fed7aa; box-shadow: 0 0 15px rgba(249,115,22,0.3); }
+    .btn-hyst.active { background: #1e3a8a; border-color: #38bdf8; color: #bae6fd; box-shadow: 0 0 15px rgba(56,189,248,0.3); }
+
+    .btn-badge { font-size: 10px; padding: 2px 6px; border-radius: 4px; text-transform: uppercase; }
+    .btn-p0 .btn-badge { background: #10b98133; color: #34d399; }
+    .btn-p1 .btn-badge { background: #ef444433; color: #f87171; }
+    .btn-p5 .btn-badge { background: #eab30833; color: #facc15; }
+    .btn-p7 .btn-badge { background: #f9731633; color: #fb923c; }
+    .btn-hyst .btn-badge { background: #38bdf833; color: #38bdf8; }
+
+    /* Canvas da Linha de Envase */
+    .canvas-card { background: #0f172a; border: 2px solid #334155; border-radius: 12px; padding: 12px; margin-bottom: 16px; position: relative; overflow: hidden; box-shadow: 0 10px 30px rgba(0,0,0,0.6); }
+    canvas { width: 100%; height: 380px; display: block; border-radius: 8px; }
+
+    /* Painel de Telemetria e Diagnóstico */
+    .dashboard-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin-bottom: 16px; }
+    
+    .tele-card { background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 16px; }
+    .tele-card h4 { font-size: 12px; text-transform: uppercase; color: #94a3b8; margin-bottom: 10px; display: flex; align-items: center; justify-content: space-between; }
+    
+    .tele-value-row { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; border-bottom: 1px solid #334155; padding-bottom: 6px; font-size: 13px; }
+    .tele-label { color: #cbd5e1; }
+    .tele-val { font-weight: bold; color: #38bdf8; }
+
+    /* Banner de Ação do Operador */
+    .action-banner { border-radius: 10px; padding: 16px 20px; display: flex; align-items: center; gap: 16px; transition: all 0.3s ease; }
+    .action-icon { font-size: 32px; flex-shrink: 0; }
+    .action-text h3 { font-size: 15px; margin-bottom: 4px; }
+    .action-text p { font-size: 13px; line-height: 1.4; }
+
+    /* Sliders Manuais */
+    .manual-tuning { background: #1e293b; border: 1px dashed #475569; border-radius: 10px; padding: 14px 20px; display: flex; gap: 24px; align-items: center; flex-wrap: wrap; }
+    .slider-group { flex: 1; min-width: 220px; }
+    .slider-group label { display: flex; justify-content: space-between; font-size: 12px; font-weight: bold; color: #cbd5e1; margin-bottom: 6px; text-transform: uppercase; }
+    .slider-group input { width: 100%; accent-color: #38bdf8; cursor: pointer; }
+  </style>
+</head>
+<body>
+
+  <div class="container">
+
+    <!-- HEADER -->
+    <div class="header">
+      <div class="header-left">
+        <h1 id="txtTitle">Simulador Interativo: Regras do Segue</h1>
+        <p id="txtSubtitle">Clique nos botões de cenário para ver a reação mecânica das máquinas, buffers e garrafas em tempo real</p>
+      </div>
+
+      <div class="header-actions">
+        <!-- BOTÃO DE IDIOMA (PT-BR / ESPAÑOL) -->
+        <div class="lang-switch">
+          <button class="lang-btn active" id="btnLangPt" onclick="setLanguage('pt')">
+            <span>🇧🇷</span> PT-BR
+          </button>
+          <button class="lang-btn" id="btnLangEs" onclick="setLanguage('es')">
+            <span>🇪🇸</span> Español
+          </button>
+        </div>
+
+        <div class="badge-sim" id="txtLiveBadge">● Simulador Ao Vivo</div>
+      </div>
+    </div>
+
+    <!-- BOTÕES DE CENÁRIOS INTERATIVOS -->
+    <div class="controls-panel">
+      <div class="controls-title" id="txtControlsTitle">👉 Selecione o Cenário Operacional para Simular:</div>
+      <div class="btn-grid">
+        <button class="scenario-btn btn-p0 active" onclick="setScenario('p0')">
+          <span class="btn-badge" id="lblBadgeP0">Prioridade 0</span>
+          <span id="lblTitleP0">🟢 Operação Normal (100%)</span>
+          <small id="lblSubP0" style="font-size:11px; font-weight:normal; color:#94a3b8;">Linha equilibrada, fluxo contínuo</small>
+        </button>
+
+        <button class="scenario-btn btn-p5" onclick="setScenario('p5')">
+          <span class="btn-badge" id="lblBadgeP5">Prioridade 5</span>
+          <span id="lblTitleP5">🟡 Falta Entrada (&lt; 26%)</span>
+          <small id="lblSubP5" style="font-size:11px; font-weight:normal; color:#94a3b8;">Despaletizadora parou / secando</small>
+        </button>
+
+        <button class="scenario-btn btn-p7" onclick="setScenario('p7')">
+          <span class="btn-badge" id="lblBadgeP7">Prioridade 7</span>
+          <span id="lblTitleP7">🟠 Acúmulo Saída (&gt; 82%)</span>
+          <small id="lblSubP7" style="font-size:11px; font-weight:normal; color:#94a3b8;">Pasteurizador empacou / lotando</small>
+        </button>
+
+        <button class="scenario-btn btn-p1" onclick="setScenario('p1')">
+          <span class="btn-badge" id="lblBadgeP1">Prioridade 1</span>
+          <span id="lblTitleP1">🔴 Partida do Pasteurizador</span>
+          <small id="lblSubP1" style="font-size:11px; font-weight:normal; color:#94a3b8;">PZ acelerando (&gt; 30k CPH) - Cascata</small>
+        </button>
+
+        <button class="scenario-btn btn-hyst" onclick="setScenario('hyst')">
+          <span class="btn-badge" id="lblBadgeHyst">Estudo</span>
+          <span id="lblTitleHyst">🔄 Demonstração da Histerese</span>
+          <small id="lblSubHyst" style="font-size:11px; font-weight:normal; color:#94a3b8;">Entendeu por que a margem é de 6%?</small>
+        </button>
+      </div>
+    </div>
+
+    <!-- CANVAS ANIMADO -->
+    <div class="canvas-card">
+      <canvas id="simCanvas" width="1160" height="380"></canvas>
+    </div>
+
+    <!-- DASHBOARD DE TELEMETRIA E DIAGNÓSTICO -->
+    <div class="dashboard-grid">
+      
+      <!-- Telemetria InfluxDB -->
+      <div class="tele-card">
+        <h4><span id="txtTeleHeader">📊 Telemetria do Segue (InfluxDB)</span> <span style="font-size:10px; color:#10b981;">ONLINE</span></h4>
+        
+        <div class="tele-value-row">
+          <span class="tele-label">actual_control_block:</span>
+          <span class="tele-val" id="teleBlockName">Nominal Speed</span>
+        </div>
+
+        <div class="tele-value-row">
+          <span class="tele-label" id="lblPriorityTag">priority (Tag):</span>
+          <span class="tele-val" id="telePriority">0 (Normal)</span>
+        </div>
+
+        <div class="tele-value-row">
+          <span class="tele-label">setpoint (Tag):</span>
+          <span class="tele-val" id="teleSetpoint">100.0 %</span>
+        </div>
+
+        <div class="tele-value-row">
+          <span class="tele-label" id="lblFillerSpeed">Velocidade Enchedora:</span>
+          <span class="tele-val" id="teleSpeed">80.000 CPH</span>
+        </div>
+      </div>
+
+      <!-- Buffers Instantâneos -->
+      <div class="tele-card">
+        <h4><span id="txtBuffersHeader">📦 Níveis Físicos dos Buffers</span> <span style="font-size:10px; color:#38bdf8;">SENSORES</span></h4>
+        
+        <div class="tele-value-row">
+          <span class="tele-label" id="lblBufInTag">Buffer Entrada (dsp_to_lle):</span>
+          <span class="tele-val" id="valBufIn">50%</span>
+        </div>
+        <div class="tele-value-row">
+          <span class="tele-label" id="lblStatusIn">Status Entrada:</span>
+          <span class="tele-val" id="statusBufIn" style="color:#22c55e;">Equilibrado</span>
+        </div>
+
+        <div class="tele-value-row">
+          <span class="tele-label" id="lblBufOutTag">Buffer Saída (lle_to_pz):</span>
+          <span class="tele-val" id="valBufOut">42%</span>
+        </div>
+        <div class="tele-value-row">
+          <span class="tele-label" id="lblStatusOut">Status Saída:</span>
+          <span class="tele-val" id="statusBufOut" style="color:#22c55e;">Equilibrado</span>
+        </div>
+      </div>
+
+      <!-- Orientação ao Operador -->
+      <div class="tele-card" style="display:flex; flex-direction:column; justify-content:space-between;">
+        <h4><span id="txtActionHeader">🛠️ O que o Operador Deve Fazer?</span> <span id="txtFloorBadge">CHÃO DE FÁBRICA</span></h4>
+        <div id="actionBox" class="action-banner" style="background:#064e3b; border:1px solid #10b981;">
+          <div class="action-icon" id="actionIcon">✅</div>
+          <div class="action-text">
+            <h3 id="actionTitle" style="color:#a7f3d0;">Operação Normal a 100%</h3>
+            <p id="actionDesc" style="color:#e2e8f0;">Linha em equilíbrio perfeito. Manter o ritmo e monitorar alimentação de pallet.</p>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- CONTROLES MANUAIS LIVRES PARA TREINAMENTO -->
+    <div class="manual-tuning">
+      <div id="txtSlidersTitle" style="font-size:12px; font-weight:bold; color:#facc15; text-transform:uppercase;">
+        🎛️ Ou teste manualmente com os Sliders:
+      </div>
+      <div class="slider-group">
+        <label><span id="txtSliderInLabel">Buffer Entrada (dsp_to_lle):</span> <span id="lblSliderIn">50%</span></label>
+        <input type="range" id="sliderIn" min="5" max="95" value="50" oninput="manualBufferChange()">
+      </div>
+      <div class="slider-group">
+        <label><span id="txtSliderOutLabel">Buffer Saída (lle_to_pz):</span> <span id="lblSliderOut">42%</span></label>
+        <input type="range" id="sliderOut" min="5" max="95" value="42" oninput="manualBufferChange()">
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    // DICIONÁRIO BILINGUE (PT-BR / ESPAÑOL)
+    let currentLang = 'pt';
+
+    const i18n = {
+      pt: {
+        title: "Simulador Interativo: Regras do Segue",
+        subtitle: "Clique nos botões de cenário para ver a reação mecânica das máquinas, buffers e garrafas em tempo real",
+        liveBadge: "● Simulador Ao Vivo",
+        controlsTitle: "👉 Selecione o Cenário Operacional para Simular:",
+        p0Badge: "Prioridade 0",
+        p0Title: "🟢 Operação Normal (100%)",
+        p0Sub: "Linha equilibrada, fluxo contínuo",
+        p5Badge: "Prioridade 5",
+        p5Title: "🟡 Falta Entrada (< 26%)",
+        p5Sub: "Despaletizadora parou / secando",
+        p7Badge: "Prioridade 7",
+        p7Title: "🟠 Acúmulo Saída (> 82%)",
+        p7Sub: "Pasteurizador empacou / lotando",
+        p1Badge: "Prioridade 1",
+        p1Title: "🔴 Partida do Pasteurizador",
+        p1Sub: "PZ acelerando (> 30k CPH) - Cascata",
+        hystBadge: "Estudo",
+        hystTitle: "🔄 Demonstração da Histerese",
+        hystSub: "Entendeu por que a margem é de 6%?",
+        teleHeader: "📊 Telemetria do Segue (InfluxDB)",
+        priorityTag: "priority (Tag):",
+        fillerSpeed: "Velocidade Enchedora:",
+        buffersHeader: "📦 Níveis Físicos dos Buffers",
+        bufInTag: "Buffer Entrada (dsp_to_lle):",
+        statusIn: "Status Entrada:",
+        bufOutTag: "Buffer Saída (lle_to_pz):",
+        statusOut: "Status Saída:",
+        actionHeader: "🛠️ O que o Operador Deve Fazer?",
+        floorBadge: "CHÃO DE FÁBRICA",
+        slidersTitle: "🎛️ Ou teste manualmente com os Sliders:",
+        sliderInLabel: "Buffer Entrada (dsp_to_lle):",
+        sliderOutLabel: "Buffer Saída (lle_to_pz):",
+        // Textos das Máquinas no Canvas
+        machineDsp: "DESPALETIZADORA (DSP)",
+        machineLle: "ENCHEDORA (LLE)",
+        machinePz: "PASTEURIZADOR (PZ)",
+        bufInTitle: "BUFFER ENTRADA",
+        bufOutTitle: "BUFFER SAÍDA",
+        triggerP5: "Gatilho P5: < 26%",
+        triggerP7: "Gatilho P7: > 82%",
+        dspOk: "Correndo",
+        dspStop: "Parada (Troca Pallet)",
+        pzOk: "Correndo",
+        pzSlow: "Lento / Obstruído",
+        pzStart: "Partindo (> 30k CPH)",
+        // Ações do Operador
+        actP0Title: "Prioridade 0: Operação Normal a 100%",
+        actP0Desc: "Linha equilibrada. Esteiras de entrada e saída em faixa estável. Segue mantendo velocidade máxima de projeto sem cortes.",
+        actP5Title: "Prioridade 5: Falta de Garrafas na Entrada (< 26%)",
+        actP5Desc: "A enchedora reduziu suavemente para 95% para NÃO PARAR no seco! CORRER NA DESPALETIZADORA (DSP) para abastecer pallet urgente!",
+        actP7Title: "Prioridade 7: Acúmulo na Saída (> 82%)",
+        actP7Desc: "A esteira de saída lotou! A enchedora reduziu para 95% para aliviar pressão e não quebrar garrafas. CORRER NO PASTEURIZADOR (PZ) e desobstruir esteiras!",
+        actP1Title: "Prioridade 1: Partida do PZ em Cascata",
+        actP1Desc: "O Pasteurizador partiu e está puxando garrafas! O Segue destravou a saída para sincronizar o fluxo (Duração máx: 30s). Operador NÃO DEVE interferir.",
+        actHystTitle: "Estudo de Histerese: O Buffer subiu para 28%, por que não acelerou?",
+        actHystDesc: "Porque a regra de saída exige passar de 32%! Isso evita que a máquina fique dando tranco a cada 1% de oscilação.",
+        statusNormal: "Equilibrado",
+        statusLowCrit: "Crítico (Secando)",
+        statusHighCrit: "Crítico (Lotando)",
+        statusHigh: "Alto",
+        statusEmpty: "Vazio"
+      },
+      es: {
+        title: "Simulador Interactivo: Reglas de Segue",
+        subtitle: "Haga clic en los botones de escenario para ver la reacción mecánica de las máquinas, buffers y botellas en tiempo real",
+        liveBadge: "● Simulador En Vivo",
+        controlsTitle: "👉 Seleccione el Escenario Operativo para Simular:",
+        p0Badge: "Prioridad 0",
+        p0Title: "🟢 Operación Normal (100%)",
+        p0Sub: "Línea equilibrada, flujo continuo",
+        p5Badge: "Prioridad 5",
+        p5Title: "🟡 Falta Entrada (< 26%)",
+        p5Sub: "Despaletizadora detenida / vaciando",
+        p7Badge: "Prioridad 7",
+        p7Title: "🟠 Acumulación Salida (> 82%)",
+        p7Sub: "Pasteurizador atascado / acumulando",
+        p1Badge: "Prioridad 1",
+        p1Title: "🔴 Arranque del Pasteurizador",
+        p1Sub: "PZ acelerando (> 30k CPH) - Cascada",
+        hystBadge: "Estudio",
+        hystTitle: "🔄 Demostración de Histéresis",
+        hystSub: "¿Por qué el margen es del 6%?",
+        teleHeader: "📊 Telemetría de Segue (InfluxDB)",
+        priorityTag: "priority (Tag):",
+        fillerSpeed: "Velocidad Llenadora:",
+        buffersHeader: "📦 Niveles Físicos de Buffers",
+        bufInTag: "Buffer Entrada (dsp_to_lle):",
+        statusIn: "Estado Entrada:",
+        bufOutTag: "Buffer Salida (lle_to_pz):",
+        statusOut: "Estado Salida:",
+        actionHeader: "¿Qué Debe Hacer el Operador?",
+        floorBadge: "PLANTA OPERATIVA",
+        slidersTitle: "🎛️ O pruebe manualmente con los Sliders:",
+        sliderInLabel: "Buffer Entrada (dsp_to_lle):",
+        sliderOutLabel: "Buffer Salida (lle_to_pz):",
+        // Textos das Máquinas no Canvas
+        machineDsp: "DESPALETIZADORA (DSP)",
+        machineLle: "LLENADORA (LLE)",
+        machinePz: "PASTEURIZADOR (PZ)",
+        bufInTitle: "BUFFER ENTRADA",
+        bufOutTitle: "BUFFER SALIDA",
+        triggerP5: "Disparo P5: < 26%",
+        triggerP7: "Disparo P7: > 82%",
+        dspOk: "Corriendo",
+        dspStop: "Detenida (Cambio Pallet)",
+        pzOk: "Corriendo",
+        pzSlow: "Lento / Obstruido",
+        pzStart: "Arrancando (> 30k CPH)",
+        // Ações do Operador
+        actP0Title: "Prioridad 0: Operación Normal al 100%",
+        actP0Desc: "Línea equilibrada. Transportadores de entrada y salida en rango estable. Segue mantiene velocidad máxima de diseño sin reducciones.",
+        actP5Title: "Prioridad 5: Falta de Botellas en Entrada (< 26%)",
+        actP5Desc: "¡La llenadora redujo suavemente al 95% para NO PARAR en seco! ¡CORRER A LA DESPALETIZADORA (DSP) para alimentar pallet urgente!",
+        actP7Title: "Prioridad 7: Acumulación en la Salida (> 82%)",
+        actP7Desc: "¡El transportador de salida se llenó! La llenadora redujo al 95% para aliviar presión y no quebrar botellas. ¡CORRER AL PASTEURIZADOR (PZ) y desbloquear transportadores!",
+        actP1Title: "Prioridad 1: Arranque del PZ en Cascada",
+        actP1Desc: "¡El Pasteurizador arrancó y está tirando botellas! Segue desbloqueó la salida para sincronizar el flujo (Duración máx: 30s). El operador NO DEBE interferir.",
+        actHystTitle: "Estudio de Histéresis: El Buffer subió a 28%, ¿por qué no aceleró?",
+        actHystDesc: "¡Porque la regla de salida exige superar el 32%! Esto evita que la máquina sufra tirones a cada 1% de oscilación.",
+        statusNormal: "Equilibrado",
+        statusLowCrit: "Crítico (Vaciando)",
+        statusHighCrit: "Crítico (Lleno)",
+        statusHigh: "Alto",
+        statusEmpty: "Vacío"
+      }
+    };
+
+    function setLanguage(lang) {
+      currentLang = lang;
+      document.getElementById('btnLangPt').classList.toggle('active', lang === 'pt');
+      document.getElementById('btnLangEs').classList.toggle('active', lang === 'es');
+
+      const t = i18n[lang];
+      document.getElementById('txtTitle').innerText = t.title;
+      document.getElementById('txtSubtitle').innerText = t.subtitle;
+      document.getElementById('txtLiveBadge').innerText = t.liveBadge;
+      document.getElementById('txtControlsTitle').innerText = t.controlsTitle;
+      
+      document.getElementById('lblBadgeP0').innerText = t.p0Badge;
+      document.getElementById('lblTitleP0').innerText = t.p0Title;
+      document.getElementById('lblSubP0').innerText = t.p0Sub;
+
+      document.getElementById('lblBadgeP5').innerText = t.p5Badge;
+      document.getElementById('lblTitleP5').innerText = t.p5Title;
+      document.getElementById('lblSubP5').innerText = t.p5Sub;
+
+      document.getElementById('lblBadgeP7').innerText = t.p7Badge;
+      document.getElementById('lblTitleP7').innerText = t.p7Title;
+      document.getElementById('lblSubP7').innerText = t.p7Sub;
+
+      document.getElementById('lblBadgeP1').innerText = t.p1Badge;
+      document.getElementById('lblTitleP1').innerText = t.p1Title;
+      document.getElementById('lblSubP1').innerText = t.p1Sub;
+
+      document.getElementById('lblBadgeHyst').innerText = t.hystBadge;
+      document.getElementById('lblTitleHyst').innerText = t.hystTitle;
+      document.getElementById('lblSubHyst').innerText = t.hystSub;
+
+      document.getElementById('txtTeleHeader').innerText = t.teleHeader;
+      document.getElementById('lblPriorityTag').innerText = t.priorityTag;
+      document.getElementById('lblFillerSpeed').innerText = t.fillerSpeed;
+      document.getElementById('txtBuffersHeader').innerText = t.buffersHeader;
+      document.getElementById('lblBufInTag').innerText = t.bufInTag;
+      document.getElementById('lblStatusIn').innerText = t.statusIn;
+      document.getElementById('lblBufOutTag').innerText = t.bufOutTag;
+      document.getElementById('lblStatusOut').innerText = t.statusOut;
+      document.getElementById('txtActionHeader').innerText = t.actionHeader;
+      document.getElementById('txtFloorBadge').innerText = t.floorBadge;
+      document.getElementById('txtSlidersTitle').innerText = t.slidersTitle;
+      document.getElementById('txtSliderInLabel').innerText = t.sliderInLabel;
+      document.getElementById('txtSliderOutLabel').innerText = t.sliderOutLabel;
+
+      evaluateLogic();
+    }
+
+    // ESTADO DO SIMULADOR
+    let currentScenario = 'p0';
+    let bufIn = 50.0;
+    let bufOut = 42.0;
+    let setpoint = 100.0;
+    let speedCPH = 80000;
+    let priorityNum = 0;
+    let blockName = "Nominal Speed";
+    let pzSpeed = 80000;
+    let pzStatus = "Corriendo";
+    let dspStatus = "Corriendo";
+
+    // Garrafas na Esteira
+    const numBottles = 18;
+    let bottles = [];
+    for (let i = 0; i < numBottles; i++) {
+      bottles.push({ x: (i / numBottles) * 1100 + 30 });
+    }
+
+    let starRotation = 0;
+
+    // APLICAR CENÁRIOS
+    function setScenario(scen) {
+      currentScenario = scen;
+      
+      document.querySelectorAll('.scenario-btn').forEach(b => b.classList.remove('active'));
+      const activeBtn = document.querySelector(`.btn-${scen}`);
+      if (activeBtn) activeBtn.classList.add('active');
+
+      if (scen === 'p0') {
+        bufIn = 55;
+        bufOut = 40;
+        dspStatus = "Corriendo";
+        pzStatus = "Corriendo";
+        pzSpeed = 80000;
+      } else if (scen === 'p5') {
+        bufIn = 18; // < 26%
+        bufOut = 35;
+        dspStatus = currentLang === 'es' ? "Detenida (Cambio Pallet)" : "Detenida (Troca Pallet)";
+        pzStatus = "Corriendo";
+      } else if (scen === 'p7') {
+        bufIn = 60;
+        bufOut = 88; // > 82%
+        dspStatus = "Corriendo";
+        pzStatus = currentLang === 'es' ? "Atascado / Obstruido" : "Empacado / Obstruído";
+        pzSpeed = 20000;
+      } else if (scen === 'p1') {
+        bufIn = 65;
+        bufOut = 75; // >= 70%
+        dspStatus = "Corriendo";
+        pzStatus = currentLang === 'es' ? "Arrancando (> 30k CPH)" : "Partindo (> 30k CPH)";
+        pzSpeed = 45000;
+      } else if (scen === 'hyst') {
+        bufIn = 28; // Já passou de 26%, mas ainda NÃO atingiu 32%!
+        bufOut = 40;
+        dspStatus = "Corriendo";
+        pzStatus = "Corriendo";
+      }
+
+      document.getElementById('sliderIn').value = bufIn;
+      document.getElementById('sliderOut').value = bufOut;
+      evaluateLogic();
+    }
+
+    function manualBufferChange() {
+      bufIn = parseFloat(document.getElementById('sliderIn').value);
+      bufOut = parseFloat(document.getElementById('sliderOut').value);
+      document.querySelectorAll('.scenario-btn').forEach(b => b.classList.remove('active'));
+      evaluateLogic();
+    }
+
+    // AVALIAÇÃO DA LÓGICA DO SEGUE
+    function evaluateLogic() {
+      const t = i18n[currentLang];
+
+      document.getElementById('lblSliderIn').innerText = bufIn.toFixed(0) + "%";
+      document.getElementById('lblSliderOut').innerText = bufOut.toFixed(0) + "%";
+      document.getElementById('valBufIn').innerText = bufIn.toFixed(0) + "%";
+      document.getElementById('valBufOut').innerText = bufOut.toFixed(0) + "%";
+
+      // 1. Prioridade 1 (Cascata PZ)
+      if (currentScenario === 'p1' || (pzStatus.includes("Arrancando") || pzStatus.includes("Partindo")) && bufOut >= 70) {
+        priorityNum = 1;
+        blockName = currentLang === 'es' ? "Control en Cascada" : "Controle em Cascata";
+        setpoint = 95.0;
+        updateActionBanner(t.actP1Title, t.actP1Desc, "#7f1d1d", "#ef4444", "#fecaca", "⚡");
+      }
+      // 2. Prioridade 5 (Falta Entrada < 26% com Histerese de saída > 32%)
+      else if (bufIn < 26.0 || (priorityNum === 5 && bufIn < 32.0)) {
+        priorityNum = 5;
+        blockName = "Velocidade Baixa - Falta DSP-LLE";
+        setpoint = 95.0;
+        updateActionBanner(t.actP5Title, t.actP5Desc, "#713f12", "#eab308", "#fef08a", "🚨");
+      }
+      // 3. Caso especial de estudo de Histerese
+      else if (currentScenario === 'hyst') {
+        priorityNum = 5;
+        blockName = currentLang === 'es' ? "Velocidad Baja - Falta DSP-LLE (Histéresis)" : "Velocidade Baixa - Falta DSP-LLE (Histerese)";
+        setpoint = 95.0;
+        updateActionBanner(t.actHystTitle, t.actHystDesc, "#1e3a8a", "#38bdf8", "#bae6fd", "💡");
+      }
+      // 4. Prioridade 7 (Acúmulo Saída > 82% com Histerese de saída < 76%)
+      else if (bufOut > 82.0 || (priorityNum === 7 && bufOut > 76.0)) {
+        priorityNum = 7;
+        blockName = currentLang === 'es' ? "Velocidad Baja - Acumulación LLE-PZ" : "Velocidade Baixa - Acúmulo LLE-PZ";
+        setpoint = 95.0;
+        updateActionBanner(t.actP7Title, t.actP7Desc, "#7c2d12", "#f97316", "#fed7aa", "⚠️");
+      }
+      // 5. Prioridade 0 (Nominal Speed)
+      else {
+        priorityNum = 0;
+        blockName = "Nominal Speed";
+        setpoint = 100.0;
+        updateActionBanner(t.actP0Title, t.actP0Desc, "#064e3b", "#10b981", "#a7f3d0", "✅");
+      }
+
+      speedCPH = Math.round(80000 * (setpoint / 100.0));
+
+      // Atualiza Telemetria
+      document.getElementById('teleBlockName').innerText = blockName;
+      const pLabel = currentLang === 'es' ? 'Prioridad' : 'Prioridade';
+      document.getElementById('telePriority').innerText = priorityNum + (priorityNum === 0 ? " (Normal)" : ` (${pLabel} ${priorityNum})`);
+      document.getElementById('teleSetpoint').innerText = setpoint.toFixed(1) + " %";
+      document.getElementById('teleSpeed').innerText = speedCPH.toLocaleString('pt-BR') + " CPH";
+
+      // Cores dos status
+      document.getElementById('statusBufIn').innerText = bufIn < 26 ? t.statusLowCrit : (bufIn > 80 ? t.statusHigh : t.statusNormal);
+      document.getElementById('statusBufIn').style.color = bufIn < 26 ? "#ef4444" : "#22c55e";
+
+      document.getElementById('statusBufOut').innerText = bufOut > 82 ? t.statusHighCrit : (bufOut < 20 ? t.statusEmpty : t.statusNormal);
+      document.getElementById('statusBufOut').style.color = bufOut > 82 ? "#f97316" : "#22c55e";
+    }
+
+    function updateActionBanner(title, desc, bg, border, textColor, icon) {
+      const box = document.getElementById('actionBox');
+      box.style.background = bg;
+      box.style.borderColor = border;
+      document.getElementById('actionTitle').innerText = title;
+      document.getElementById('actionTitle').style.color = textColor;
+      document.getElementById('actionDesc').innerText = desc;
+      document.getElementById('actionIcon').innerText = icon;
+    }
+
+    // DESENHO NO CANVAS (60 FPS)
+    const canvas = document.getElementById('simCanvas');
+    const ctx = canvas.getContext('2d');
+
+    function animate() {
+      const t = i18n[currentLang];
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // 1. DESPALETIZADORA (DSP) - Esquerda
+      drawMachine(ctx, 40, 100, 140, 150, t.machineDsp, dspStatus, "#1e293b", "#3b82f6");
+
+      // 2. BUFFER DE ENTRADA
+      drawBuffer(ctx, 220, 100, 190, 150, t.bufInTitle, "(dsp_to_lle)", bufIn, 26, t.triggerP5);
+
+      // 3. ENCHEDORA (LLE) - Centro
+      drawFiller(ctx, 450, 80, 240, 190, setpoint, speedCPH, t.machineLle);
+
+      // 4. BUFFER DE SAÍDA
+      drawBuffer(ctx, 730, 100, 190, 150, t.bufOutTitle, "(lle_to_pz)", bufOut, 82, t.triggerP7);
+
+      // 5. PASTEURIZADOR (PZ) - Direita
+      drawMachine(ctx, 960, 100, 150, 150, t.machinePz, pzStatus, "#1e293b", "#f97316");
+
+      // 6. ESTEIRA E GARRAFAS EM MOVIMENTO (Parte Inferior)
+      drawConveyorAndBottles(ctx, 40, 290, 1070, 75);
+
+      requestAnimationFrame(animate);
+    }
+
+    function drawMachine(ctx, x, y, w, h, name, status, bg, border) {
+      ctx.save();
+      ctx.fillStyle = bg;
+      ctx.strokeStyle = border;
+      ctx.lineWidth = 2;
+      roundRect(ctx, x, y, w, h, 10, true, true);
+
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 11px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(name, x + w / 2, y + 26);
+
+      const isOk = status.includes("Corriendo");
+      ctx.fillStyle = isOk ? "#22c55e" : "#ef4444";
+      ctx.font = "bold 11px sans-serif";
+      ctx.fillText(status, x + w / 2, y + h - 20);
+
+      ctx.fillStyle = "#334155";
+      roundRect(ctx, x + 25, y + 42, w - 50, h - 75, 6, true, false);
+      ctx.restore();
+    }
+
+    function drawBuffer(ctx, x, y, w, h, title, tag, pct, trigger, triggerLabel) {
+      ctx.save();
+      ctx.fillStyle = "#0f172a";
+      ctx.strokeStyle = "#334155";
+      ctx.lineWidth = 1.5;
+      roundRect(ctx, x, y, w, h, 10, true, true);
+
+      ctx.fillStyle = "#38bdf8";
+      ctx.font = "bold 12px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(title, x + w / 2, y + 24);
+
+      ctx.fillStyle = "#64748b";
+      ctx.font = "10px sans-serif";
+      ctx.fillText(tag, x + w / 2, y + 38);
+
+      const barX = x + 30;
+      const barY = y + 50;
+      const barW = w - 60;
+      const barH = 42;
+
+      ctx.fillStyle = "#1e293b";
+      roundRect(ctx, barX, barY, barW, barH, 6, true, false);
+
+      const fillW = barW * (pct / 100.0);
+      let fillColor = "#22c55e";
+      if (title.includes("ENTRADA") && pct < 26) fillColor = "#ef4444";
+      if ((title.includes("SAÍDA") || title.includes("SALIDA")) && pct > 82) fillColor = "#f97316";
+
+      ctx.fillStyle = fillColor;
+      roundRect(ctx, barX, barY, fillW, barH, 6, true, false);
+
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 18px sans-serif";
+      ctx.fillText(pct.toFixed(0) + "%", x + w / 2, barY + 27);
+
+      const trigX = barX + barW * (trigger / 100.0);
+      ctx.strokeStyle = title.includes("ENTRADA") ? "#ef4444" : "#f97316";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(trigX, barY - 4);
+      ctx.lineTo(trigX, barY + barH + 4);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = title.includes("ENTRADA") ? "#fca5a5" : "#fdba74";
+      ctx.font = "9px sans-serif";
+      ctx.fillText(triggerLabel, x + w / 2, y + h - 14);
+
+      ctx.restore();
+    }
+
+    function drawFiller(ctx, x, y, w, h, sp, cph, name) {
+      ctx.save();
+      const isNominal = sp === 100;
+      ctx.fillStyle = isNominal ? "#1e3a8a" : "#78350f";
+      ctx.strokeStyle = isNominal ? "#60a5fa" : "#facc15";
+      ctx.lineWidth = 2.5;
+      roundRect(ctx, x, y, w, h, 14, true, true);
+
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 14px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(name, x + w / 2, y + 26);
+
+      const cx = x + w / 2;
+      const cy = y + 92;
+      const r = 38;
+
+      ctx.fillStyle = "#0f172a";
+      ctx.strokeStyle = "#93c5fd";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      starRotation += 0.04 * (cph / 80000.0);
+      for (let i = 0; i < 6; i++) {
+        const ang = starRotation + i * (Math.PI / 3);
+        const dx = r * Math.cos(ang);
+        const dy = r * Math.sin(ang);
+        ctx.strokeStyle = "#60a5fa";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(cx + dx, cy + dy);
+        ctx.stroke();
+
+        ctx.fillStyle = "#38bdf8";
+        ctx.beginPath();
+        ctx.arc(cx + dx, cy + dy, 5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.arc(cx, cy, 6, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#38bdf8";
+      ctx.font = "bold 17px sans-serif";
+      ctx.fillText(cph.toLocaleString('pt-BR') + " CPH", cx, y + h - 34);
+
+      ctx.fillStyle = isNominal ? "#34d399" : "#fbbf24";
+      ctx.font = "bold 11px sans-serif";
+      ctx.fillText("Setpoint Segue: " + sp.toFixed(0) + "%", cx, y + h - 16);
+
+      ctx.restore();
+    }
+
+    function drawConveyorAndBottles(ctx, x, y, w, h) {
+      ctx.save();
+      ctx.fillStyle = "#1e293b";
+      ctx.strokeStyle = "#475569";
+      ctx.lineWidth = 2;
+      roundRect(ctx, x, y, w, h, 8, true, true);
+
+      for (let rx = x + 12; rx < x + w - 10; rx += 28) {
+        ctx.strokeStyle = "#334155";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(rx, y + 4);
+        ctx.lineTo(rx, y + h - 4);
+        ctx.stroke();
+      }
+
+      const vStep = (speedCPH / 80000.0) * 2.8;
+
+      for (let i = 0; i < bottles.length; i++) {
+        bottles[i].x += vStep;
+        if (bottles[i].x > x + w - 15) {
+          bottles[i].x = x + 10;
+        }
+
+        const bx = bottles[i].x;
+
+        if (priorityNum === 5 && bx < 450 && i % 2 === 0) {
+          continue;
+        }
+
+        let bColor = "#22c55e";
+        if (priorityNum === 5) bColor = bx < 450 ? "#eab308" : "#22c55e";
+        if (priorityNum === 7) bColor = bx > 450 ? "#f97316" : "#22c55e";
+        if (priorityNum === 1) bColor = "#38bdf8";
+
+        ctx.fillStyle = bColor;
+        ctx.strokeStyle = "#0f172a";
+        ctx.lineWidth = 1;
+
+        roundRect(ctx, bx - 6, y + 24, 12, 38, 2, true, true);
+        roundRect(ctx, bx - 3, y + 10, 6, 14, 1, true, true);
+        ctx.fillStyle = "#ffffff";
+        roundRect(ctx, bx - 4, y + 8, 8, 3, 1, true, false);
+      }
+
+      ctx.restore();
+    }
+
+    function roundRect(ctx, x, y, w, h, r, fill, stroke) {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.lineTo(x + w - r, y);
+      ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+      ctx.lineTo(x + w, y + h - r);
+      ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+      ctx.lineTo(x + r, y + h);
+      ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+      ctx.lineTo(x, y + r);
+      ctx.quadraticCurveTo(x, y, x + r, y);
+      ctx.closePath();
+      if (fill) ctx.fill();
+      if (stroke) ctx.stroke();
+    }
+
+    // INICIA
+    evaluateLogic();
+    animate();
+  </script>
+</body>
+</html>

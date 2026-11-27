@@ -1,6 +1,5 @@
 {
   "modo": "online-grafana",
-
   "dados_grafana": {
     "url": "http://10.186.99.7:3000",
     "user": "admin",
@@ -12,15 +11,23 @@
     "coluna_trava_entrada": "trava_entrada_int",
     "coluna_segue_habilitado": "segue_habilitado",
     "coluna_buffer_entrada_b2": "b2_pct",
-    "coluna_buffer_saida_b3": "b3_pct"
+    "coluna_buffer_saida_b3": "b3_pct",
+    "coluna_buffer_entrada_b1": "b1_pct",
+    "coluna_buffer_saida_b4": "b4_pct",
+    "coluna_velocidade_montante": "v_in_cph",
+    "coluna_velocidade_jusante": "v_out_cph",
+    "coluna_status_maquina": "status_maquina_int"
   },
-
   "dados_calculo_analises": {
-    "trava_filtro": "1",
+    "trava_filtro": "0",
     "janela_historico": "24h",
     "tempo_atualizacao_segundos": 5.0,
-    "velocidade_parada_cph": 1000.0,
-    "limiar_buffer_saida_gargalo_pct": 74.37,
-    "limiar_buffer_entrada_min_pct": 30.05
+    "velocidade_parada_cph": 15000.0,
+    "limiar_buffer_saida_gargalo_pct": null,
+    "limiar_buffer_entrada_min_pct": null,
+    "limiar_buffer_b1_min_pct": 10.0,
+    "limiar_buffer_b4_max_pct": 85.0,
+    "auditar_paradas_evitaveis": true,
+    "max_duracao_parada_evitavel_min": 15.0
   }
 }

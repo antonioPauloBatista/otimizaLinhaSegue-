@@ -66,6 +66,7 @@ class EstadoLinha:
         self.v_setpoint_calculado = float(velocidade_nominal)
         self.segue_habilitado = False
         self.status_maquina = True
+        self.status_maquina_codigo: int = 128
         self.trava_entrada: Optional[bool] = None
         self.habilitar_segue_status: str = "Inativo"
         self.ultimo_motivo_id = 0
@@ -110,10 +111,22 @@ class SubscricaoHandler:
                 logger.info(f"[CLP] Segue Habilitado atualizado para: {self.estado.segue_habilitado}")
                 return
 
-            # 0.1 Verifica se é a tag de Status Operacional da Máquina
+            # 0.1 Verifica se é a tag de Status Operacional da Máquina (LMS / CLP)
             if self.tag_status_maq and (tag_original == self.tag_status_maq or node_str == self.tag_status_maq):
-                self.estado.status_maquina = bool(val) if val is not None else True
-                logger.info(f"[CLP] Status da Máquina atualizado para: {self.estado.status_maquina}")
+                try:
+                    cod_st = int(val) if val is not None else 128
+                except Exception:
+                    cod_st = 128 if bool(val) else 0
+                self.estado.status_maquina_codigo = cod_st
+                self.estado.status_maquina = bool(cod_st == 128 or cod_st > 0)
+                desc_st = "FALTA" if (cod_st == 8 or (cod_st & 8)) else (
+                    "ACUMULO" if (cod_st == 16 or (cod_st & 16)) else (
+                        "FALHA" if (cod_st == 1024 or (cod_st & 1024)) else (
+                            "RODANDO" if (cod_st == 128 or (cod_st & 128)) else str(cod_st)
+                        )
+                    )
+                )
+                logger.info(f"[CLP] Status da Máquina atualizado para: {cod_st} ({desc_st})")
                 return
 
             # 0.2 Verifica se é a tag de Trava de Entrada de Garrafas (apenas telemetria InfluxDB/Grafana)
@@ -451,6 +464,11 @@ class ClienteOPCV4:
         banda_morta = float(cfg_ctrl.get("banda_morta_cph", banda_morta_ia))
 
         alpha_ewma_cfg = float(cfg_ctrl.get("alpha_ewma", params_ia.get("alpha_ewma", 0.25)))
+        hab_mod_profunda = bool(cfg_ctrl.get("habilitar_modulacao_profunda", True))
+        min_mod_profundo_cfg = cfg_ctrl.get("min_mod_profundo", None)
+        min_mod_profundo = float(min_mod_profundo_cfg) if min_mod_profundo_cfg is not None else 0.722
+        limiar_b3_profundo_cfg = cfg_ctrl.get("limiar_b3_ativacao_profunda", None)
+        limiar_b3_profundo = float(limiar_b3_profundo_cfg) if limiar_b3_profundo_cfg is not None else None
 
         try:
             self.controlador = ControladorVelocidadeV4(
@@ -462,7 +480,10 @@ class ClienteOPCV4:
                 margem_sprint_b2_liga=margem_liga,
                 margem_sprint_b2_desliga=margem_desliga,
                 tempo_minimo_sprint_s=t_min_sprint,
-                alpha_ewma=alpha_ewma_cfg
+                alpha_ewma=alpha_ewma_cfg,
+                min_mod_profundo=min_mod_profundo,
+                habilitar_modulacao_profunda=hab_mod_profunda,
+                limiar_b3_ativacao_profunda=limiar_b3_profundo
             )
         except TypeError:
             self.controlador = ControladorVelocidadeV4(
@@ -657,21 +678,28 @@ class ClienteOPCV4:
             self.estado.segue_habilitado = True
             logger.info("Tag 'tag_segue_habilitado' não configurada no JSON: modulação considerada habilitada (governada por modo_sombra).")
 
-        # 4. Tag de status operacional da máquina no CLP
+        # 4. Tag de status operacional da máquina no CLP (LMS)
         tag_status = cfg_maq.get("tag_status_maquina", "").strip()
         if tag_status:
             try:
                 node = self.client.get_node(tag_status)
                 val_ini = await node.read_value()
-                self.estado.status_maquina = bool(val_ini) if val_ini is not None else True
+                try:
+                    cod_ini = int(val_ini) if val_ini is not None else 128
+                except Exception:
+                    cod_ini = 128 if bool(val_ini) else 0
+                self.estado.status_maquina_codigo = cod_ini
+                self.estado.status_maquina = bool(cod_ini == 128 or cod_ini > 0)
                 self.mapa_nos_para_tags[node.nodeid.to_string()] = tag_status
                 nos_para_inscrever.append(node)
-                logger.info(f"Status inicial de 'Status da Máquina' no CLP: {self.estado.status_maquina}")
+                logger.info(f"Status inicial de 'Status da Máquina' no CLP: {cod_ini}")
             except Exception as e:
                 self.estado.status_maquina = True
-                logger.warning(f"Não foi possível ler/inscrever tag_status_maquina '{tag_status}': {e} -> Mantendo status_maquina=True")
+                self.estado.status_maquina_codigo = 128
+                logger.warning(f"Não foi possível ler/inscrever tag_status_maquina '{tag_status}': {e} -> Mantendo status_maquina_codigo=128")
         else:
             self.estado.status_maquina = True
+            self.estado.status_maquina_codigo = 128
 
         # 5. Tag de trava de entrada de garrafas no CLP (exclusivo para telemetria InfluxDB/Grafana)
         tag_trava = self.tag_trava_entrada
@@ -700,10 +728,10 @@ class ClienteOPCV4:
         (sem timestamps nem StatusCode, já que o CLP não aceita timestamp de clientes).
         """
         try:
-            dv = ua.DataValue(Value=val, StatusCode_=None, SourceTimestamp=None, ServerTimestamp=None)
+            dv = ua.DataValue(Value=val)
             await node.write_attribute(ua.AttributeIds.Value, dv)
         except Exception as e:
-            if "BadWriteNotSupported" in str(e) or "BadWrite" in str(e):
+            if "BadWriteNotSupported" in str(e) or "BadWrite" in str(e) or "StatusCode" in str(e) or "AttributeId" in str(e):
                 await node.write_value(val)
             else:
                 raise
@@ -995,6 +1023,7 @@ class ClienteOPCV4:
                         heartbeat_counter=self.estado.heartbeat_counter,
                         total_eventos_opc=self.estado.total_eventos_recebidos,
                         status_maquina=self.estado.status_maquina,
+                        status_maquina_codigo=self.estado.status_maquina_codigo,
                         v_sem_controle=self.estado.v_sem_controle,
                         trava_entrada=self.estado.trava_entrada
                     )

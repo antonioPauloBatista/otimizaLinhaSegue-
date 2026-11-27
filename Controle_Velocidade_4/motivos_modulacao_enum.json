@@ -39,6 +39,14 @@
     "localizacao_linha": "Saída da Enchedora",
     "acao_recomendada": "Aguardar avanço da rampa; a máquina da frente já destravou e está puxando garrafas."
   },
+  "26": {
+    "codigo": "GARGALO_CRITICO_JUSANTE_ESTAGIO2",
+    "descricao": "Modulação Profunda Preventiva - Gargalo Crítico no Pasteurizador",
+    "categoria": "GARGALO_CRITICO",
+    "maquina_causadora": "Pasteurizador",
+    "localizacao_linha": "Saída da Enchedora",
+    "acao_recomendada": "Pasteurizador com vazão severamente reduzida. Enchedora desacelerada para evitar parada de soco por colapso do buffer B3."
+  },
   "30": {
     "codigo": "CONFLITO_ENTRADA_SAIDA",
     "descricao": "Duplo Conflito: Falta na Entrada (B2) e Acúmulo na Saída (B3) simultâneos",

@@ -29,6 +29,14 @@ if DIRETORIO_ATUAL not in sys.path:
 
 from cliente_grafana import ClienteGrafana
 
+try:
+    from auditor_paradas import AuditorParadasEvitaveis
+except Exception:
+    try:
+        from .auditor_paradas import AuditorParadasEvitaveis
+    except Exception:
+        AuditorParadasEvitaveis = None
+
 
 def deduplicar_colunas_df(cols):
     """Renomeia colunas repetidas (ex: tag + field 'trava_entrada') como '_1', '_2', padrão Grafana."""
@@ -77,30 +85,45 @@ def _trava_eh_restritiva(trava_filtro):
 
 
 def _descrever_filtro_trava(trava_filtro, maiusculo=False):
-    """Retorna descrição legível do filtro de trava de entrada (1 = Aberta, 0 = Fechada)."""
+    """Retorna descrição legível do filtro de trava de entrada (0 = Aberta, 1 = Fechada)."""
     val = str(trava_filtro).strip().lower() if trava_filtro is not None else ""
     if val in ["", "none", "all", "todas"]:
         desc = "Todas as condições (Aberta + Fechada)"
         return desc.upper() if maiusculo else desc
-    if val == "1":
-        return "TRAVA == 1 (TRAVA ABERTA / FLUXO LIVRE)" if maiusculo else "Trava Aberta / Fluxo Livre (Trava == 1)"
     if val == "0":
-        return "TRAVA == 0 (TRAVA FECHADA / BLOQUEADA)" if maiusculo else "Trava Fechada / Bloqueada (Trava == 0)"
+        return "TRAVA == 0 (TRAVA ABERTA / ENTRANDO GARRAFAS)" if maiusculo else "Trava Aberta / Entrando Garrafas (Trava == 0)"
+    if val == "1":
+        return "TRAVA == 1 (TRAVA FECHADA / BLOQUEADA)" if maiusculo else "Trava Fechada / Bloqueada (Trava == 1)"
     return f"TRAVA == {trava_filtro}" if maiusculo else f"Trava Entrada == {trava_filtro}"
 
 
-def _formatar_tag_trava_curta(trava_val):
-    """Formata o estado instantâneo da trava indicando Aberta (1) ou Fechada (0)."""
-    if isinstance(trava_val, bool):
-        return "🔓 T:1(Aberta)" if trava_val else "🔒 T:0(Fechada)"
+def _formatar_tag_trava_curta(trava_val, inverter=False):
+    """
+    Formata o estado instantâneo real da trava indicando Aberta ou Fechada.
+    Padrão Ambev Linha 512: 0 = Aberta (Entrando Garrafas) e 1 = Fechada (Bloqueada).
+    Se inverter=True, inverte essa convenção.
+    """
     if trava_val is None or pd.isna(trava_val):
         return "T:N/A"
-    s = str(trava_val).strip().lower()
-    if s in ["1", "1.0", "true", "aberta", "livre"]:
-        return "🔓 T:1(Aberta)"
-    if s in ["0", "0.0", "false", "fechada", "bloqueada"]:
-        return "🔒 T:0(Fechada)"
-    return f"T:{trava_val}"
+
+    # Converte para int/bool
+    try:
+        val_int = int(float(trava_val))
+    except (ValueError, TypeError):
+        s = str(trava_val).strip().lower()
+        if s in ["true", "fechada", "bloqueada"]:
+            val_int = 1
+        elif s in ["false", "aberta", "livre"]:
+            val_int = 0
+        else:
+            return f"T:{trava_val}"
+
+    # Convenção da fábrica: 0 = Sem intertravamento / Aberta / Entrando garrafas
+    aberta = (val_int == 1) if inverter else (val_int == 0)
+
+    if aberta:
+        return f"🔓 T:{val_int}(Aberta)"
+    return f"🔒 T:{val_int}(Fechada)"
 
 
 def _converter_serie_tempo_local(serie):
@@ -673,6 +696,23 @@ def obter_coluna_sem_controle(df, col_custom=None):
     return None
 
 
+def obter_coluna_status_maquina(df, col_custom=None):
+    """Localiza a coluna de status operacional numérico da máquina (LMS / CLP)."""
+    if col_custom and col_custom in df.columns:
+        return col_custom
+    for col in [
+        "status_maquina_int",
+        "status_maquina_codigo",
+        "status_maquina",
+        "status_lms",
+        "Status_Maquina",
+        "ECH512001_STATUS"
+    ]:
+        if col in df.columns:
+            return col
+    return None
+
+
 def filtrar_trava(df, val_trava, col_trava=None):
     """Filtra dados pela tag de trava de entrada."""
     if val_trava is None or str(val_trava).lower() in ["none", "all", "todas"]:
@@ -1153,11 +1193,11 @@ def _formatar_valor_janela(resumo, vazio="0 gf", incluir_pct=False):
     if modo == "OFF_OPORT":
         if tot_gf > 0:
             pct_txt = f" | Oport. V4: +{pct:.1f}%" if incluir_pct else ""
-            return f"🔻 Sem Segue: -{abs(tot_gf):,.0f} gf (-{abs(delta_cph):,.0f} CPH{pct_txt})"
+            return f"🟢 Segue Ganharia: +{tot_gf:,.0f} gf (+{delta_cph:,.0f} CPH{pct_txt})"
         if abs(tot_gf) < 0.5 and abs(delta_cph) < 0.5:
             return "0 gf (0 CPH)"
-        pct_txt = f" | +{abs(pct):.1f}%" if incluir_pct else ""
-        return f"🟢 Acima SP V4 +{abs(tot_gf):,.0f} gf (+{abs(delta_cph):,.0f} CPH{pct_txt})"
+        pct_txt = f" | {pct:.1f}%" if incluir_pct else ""
+        return f"🔴 Segue Perderia: -{abs(tot_gf):,.0f} gf (-{abs(delta_cph):,.0f} CPH{pct_txt})"
 
     if modo == "ON_SP":
         sinal_gf = "+" if tot_gf >= 0 else ""
@@ -1194,7 +1234,8 @@ def formatar_status_novo_dado(
     col_b_out=None,
     ts_inicio_sessao=None,
     novas_sessao=None,
-    lim_parada=1000.0
+    lim_parada=1000.0,
+    auditor=None
 ):
     """
     Gera linha de status em tempo real exibindo claramente GANHANDO vs PERDENDO
@@ -1276,8 +1317,8 @@ def formatar_status_novo_dado(
         txt_frente = _formatar_valor_janela(res_pos, vazio="0 gf (0 CPH)", incluir_pct=True)
     elif segue_on and hora_ligada:
         rotulo_frente = f"🟢 Desde {hora_ligada}"
-        if _trava_eh_restritiva(trava_filtro) and str(trava_filtro).strip() == "1":
-            txt_frente = "0 gf (aguardando T:1 Aberta)"
+        if _trava_eh_restritiva(trava_filtro) and str(trava_filtro).strip() == "0":
+            txt_frente = "0 gf (aguardando T:0 Aberta)"
         else:
             txt_frente = "0 gf (aguardando válidas)"
     else:
@@ -1301,15 +1342,8 @@ def formatar_status_novo_dado(
 
     txt_hora = _formatar_valor_janela(res_hora, vazio="0 gf (0 CPH)", incluir_pct=False)
 
-    aviso_filtro = ""
-    if excluida_por_trava:
-        if str(trava_filtro).strip() == "1":
-            aviso_filtro = " | ⏸️ Trava Fechada (acumula só c/ T:1 Aberta)"
-        else:
-            aviso_filtro = f" | ⏸️ Fora filtro Trava={trava_filtro} (atual T={trava_val})"
-
     rotulo_hora = janelas["rotulo_hora"]
-    trava_curta = _formatar_tag_trava_curta(trava_val)
+    trava_curta = _formatar_tag_trava_curta(trava_val, inverter=False)
 
     if segue_on and df_sem_ref is not None and not df_sem_ref.empty and v_col_nome in df_sem_ref.columns:
         df_sem_ativ = df_sem_ref[df_sem_ref[v_col_nome] > lim_parada]
@@ -1326,21 +1360,31 @@ def formatar_status_novo_dado(
     else:
         ref_txt = f"Vatual: {v_atual:,.0f}"
 
+    tag_evitavel = ""
+    tag_evitavel_prefixo = ""
+    if auditor is not None and hasattr(auditor, "obter_tag_live"):
+        tag_live = auditor.obter_tag_live()
+        if tag_live:
+            if tag_live.startswith("🛑 [TRAVA EVITÁVEL"):
+                tag_evitavel_prefixo = f"{tag_live} | "
+            else:
+                tag_evitavel = f" | {tag_live}"
+
     # Se a máquina física estiver parada (<= lim_parada CPH)
     if v_atual <= lim_parada:
         v_parada_txt = f"Vatual: {v_atual:,.0f} ({ref_txt})" if sp_col_nome else f"Vatual: {v_atual:,.0f}"
         return (
-            f"[{ts_curto}] 🛑 PARADA | {status_txt} | {trava_curta} | {v_parada_txt} | "
+            f"[{ts_curto}] {tag_evitavel_prefixo}🛑 PARADA | {status_txt} | {trava_curta} | {v_parada_txt} | "
             f"🕒 {rotulo_hora}: {txt_hora} | "
-            f"{rotulo_frente}: {txt_frente} | "
-            f"{amostras_txt}{aviso_filtro}\n"
+            f"{rotulo_frente}: {txt_frente}{tag_evitavel} | "
+            f"{amostras_txt}\n"
         )
 
     return (
-        f"[{ts_curto}] {status_txt} | {trava_curta} | Vatual: {v_atual:,.0f} ({ref_txt}) | "
+        f"[{ts_curto}] {tag_evitavel_prefixo}{status_txt} | {trava_curta} | Vatual: {v_atual:,.0f} ({ref_txt}) | "
         f"🕒 {rotulo_hora}: {txt_hora} | "
-        f"{rotulo_frente}: {txt_frente} | "
-        f"{amostras_txt}{aviso_filtro}\n"
+        f"{rotulo_frente}: {txt_frente}{tag_evitavel} | "
+        f"{amostras_txt}\n"
     )
 
 
@@ -1415,21 +1459,19 @@ def exibir_relatorio_modo_unico(m, segue_on, titulo="RESUMO EXECUTIVO: BALANÇO 
         print(f" 💡 VEREDITO SEGUE         : {veredito_msg}")
     else:
         if m["delta_m"] > 0:
-            print(" 🔻 RESULTADO: LINHA PERDENDO PRODUÇÃO POR ESTAR COM SEGUE DESLIGADO (OPORTUNIDADE V4)")
+            print(" 🟢 RESULTADO: OPORTUNIDADE DE GANHO COM SEGUE (VALE A PENA HABILITAR)")
         else:
-            print(" 🔴 CENÁRIO: SEGUE DESLIGADO (CLP NATIVO / MODO SOMBRA / BYPASS)")
+            print(" 🔴 RESULTADO: MÁQUINA MANUAL RODANDO ACIMA DO SETPOINT V4 (MANTER DESLIGADO)")
         print(f" ⚡ Ritmo Médio da Máquina : {m['v_med']:,.0f} garrafas/hora")
         print(f" 🎯 Ritmo Recomendado V4   : {m.get('sp_med', 0.0):,.0f} garrafas/hora (Setpoint V4 em Modo Sombra)")
         if m["delta_m"] > 0:
-            print(f" ⚡ OPORTUNIDADE NÃO GANHA : +{m['tot_gf']:,.0f} garrafas poderiam ter sido envasadas")
-            print(f" 🔻 PERDA POR SEGUE OFF    : -{m['tot_gf']:,.0f} garrafas perdidas (-{m['delta_m']:,.0f} CPH | {m['pct_m']:+.2f}%)")
+            print(f" 🏆 GANHO SE LIGAR O SEGUE : +{m['tot_gf']:,.0f} garrafas poderiam ter sido envasadas (+{m['delta_m']:,.0f} CPH | +{m['pct_m']:.2f}%)")
+            print(f" 📦 Impacto no Turno (8h)  : +{m['turno_gf']:,.0f} garrafas em 8h com Segue ativo")
+            veredito_msg = "🟢 VALE A PENA HABILITAR O SEGUE (ganho potencial identificado)"
         else:
-            print(f" 🛡️ MODULAÇÃO PREVENTIVA   : V4 teria reduzido {abs(m['delta_m']):,.0f} CPH para proteção de buffer")
-        print(f" 📦 Impacto no Turno (8h)  : {sinal_t}{m['turno_gf']:,.0f} garrafas em 8h com Segue ativo")
-        if m["delta_m"] > 0:
-            veredito_msg = "🟢 VALE A PENA HABILITAR O SEGUE (oportunidade positiva identificada)"
-        else:
-            veredito_msg = "⏸️ SEM GANHO ADICIONAL ESPERADO NESTA JANELA (modulação/equilíbrio)"
+            print(f" 🔻 SEGUE REDUZIRIA EM     : -{abs(m['tot_gf']):,.0f} garrafas (-{abs(m['delta_m']):,.0f} CPH | {m['pct_m']:+.2f}%)")
+            print(f" 📦 Impacto no Turno (8h)  : {sinal_t}{m['turno_gf']:,.0f} garrafas em 8h se Segue estivesse ativo")
+            veredito_msg = "🔴 SEGUE DESACELERARIA A MÁQUINA (manter manual nesta janela)"
         print(f" 💡 VEREDITO SEGUE         : {veredito_msg}")
 
     lbl_p = f"<= {m.get('limiar_parada', 0):,.0f} CPH" if m.get("limiar_parada", 0) > 0 else "0 CPH"
@@ -1454,17 +1496,17 @@ def _exibir_quadro_janela(titulo_quadro, resumo, trava_filtro=None, msg_vazio="0
         saldo_txt = f"{'+' if resumo['tot_gf'] >= 0 else '-'}{abs(resumo['tot_gf']):,.0f} garrafas ({'+' if resumo['delta_cph'] >= 0 else '-'}{abs(resumo['delta_cph']):,.0f} CPH | {resumo['pct']:+.2f}%)"
     elif resumo["modo"] == "OFF_OPORT":
         if resumo["tot_gf"] > 0:
-            veredito = "🔻 VALE A PENA HABILITAR O SEGUE (PERDENDO PRODUÇÃO COM SEGUE OFF)"
-            rotulo = "🔻 Perda Sem Segue"
-            saldo_txt = f"-{abs(resumo['tot_gf']):,.0f} garrafas (-{abs(resumo['delta_cph']):,.0f} CPH | Oport. V4: +{resumo['pct']:.2f}%)"
+            veredito = "🟢 VALE A PENA HABILITAR O SEGUE (GANHARIA PRODUÇÃO SE LIGADO)"
+            rotulo = "🟢 Segue Ganharia"
+            saldo_txt = f"+{resumo['tot_gf']:,.0f} garrafas (+{resumo['delta_cph']:,.0f} CPH | Oport. V4: +{resumo['pct']:.2f}%)"
         elif abs(resumo["tot_gf"]) < 0.5 and abs(resumo["delta_cph"]) < 0.5:
             veredito = "⏸️ SEM DIFERENÇA ACUMULADA (PARADA FÍSICA / EQUILÍBRIO)"
             rotulo = "⏸️ Saldo na Janela"
             saldo_txt = "0 garrafas (0 CPH)"
         else:
-            veredito = "🟢 RODANDO ACIMA DO SETPOINT V4 (SEGUE DESLIGADO)"
-            rotulo = "🟢 Acima SP V4"
-            saldo_txt = f"+{abs(resumo['tot_gf']):,.0f} garrafas (+{abs(resumo['delta_cph']):,.0f} CPH | +{abs(resumo['pct']):.2f}%)"
+            veredito = "🔴 SEGUE DESACELERARIA A MÁQUINA (MANTER MANUAL NESTA JANELA)"
+            rotulo = "🔴 Segue Perderia"
+            saldo_txt = f"-{abs(resumo['tot_gf']):,.0f} garrafas (-{abs(resumo['delta_cph']):,.0f} CPH | {resumo['pct']:+.2f}%)"
     elif resumo["modo"] == "ON_SP":
         veredito = "🟢 SEGUE LIGADO (ACOMPANHAMENTO DE SETPOINT V4)"
         rotulo = "🎯 Delta SP"
@@ -1561,7 +1603,7 @@ def _verificar_transicao_segue_ligado(df_acumulado, col_en, ultimo_segue_on):
     return segue_atual
 
 
-def executar_modo_online(caminho_csv, trava_filtro=None, intervalo_s=2.0, caminho_sem=None, lim_parada=1000.0):
+def executar_modo_online(caminho_csv, trava_filtro=None, intervalo_s=2.0, caminho_sem=None, lim_parada=1000.0, auditar_paradas=True, max_dur_parada=15.0):
     """Monitora o CSV em tempo real e calcula ganho ou perca a cada novo dado que chega."""
     trava_desc = _descrever_filtro_trava(trava_filtro)
     print("\n" + "═" * 70)
@@ -1585,6 +1627,14 @@ def executar_modo_online(caminho_csv, trava_filtro=None, intervalo_s=2.0, caminh
         df_sem_externo = carregar_dados(caminho_sem)
         if df_sem_externo is not None:
             df_sem_externo = filtrar_trava(df_sem_externo, trava_filtro)
+
+    auditor = None
+    if auditar_paradas and AuditorParadasEvitaveis is not None:
+        auditor = AuditorParadasEvitaveis(
+            max_duracao_evitavel_min=max_dur_parada,
+            lim_parada=lim_parada,
+            col_status=col_st if 'col_st' in locals() and col_st else "status_maquina_int"
+        )
 
     try:
         while True:
@@ -1627,6 +1677,9 @@ def executar_modo_online(caminho_csv, trava_filtro=None, intervalo_s=2.0, caminh
 
                     ultimo_segue_on = _verificar_transicao_segue_ligado(df, col_en, ultimo_segue_on)
 
+                    if auditor is not None:
+                        auditor.processar_ponto(ultima_linha, dt_s=intervalo_s)
+
                     msg_linha = formatar_status_novo_dado(
                         ultima_linha=ultima_linha,
                         df_acumulado=df_base,
@@ -1642,6 +1695,7 @@ def executar_modo_online(caminho_csv, trava_filtro=None, intervalo_s=2.0, caminh
                         ts_inicio_sessao=ts_inicio_sessao,
                         novas_sessao=novas_sessao,
                         lim_parada=lim_parada,
+                        auditor=auditor,
                     )
                     sys.stdout.write(msg_linha)
                     sys.stdout.flush()
@@ -1670,6 +1724,7 @@ def executar_modo_online(caminho_csv, trava_filtro=None, intervalo_s=2.0, caminh
                 titulo_base="RESUMO DA SESSÃO ONLINE (CSV)",
                 ts_inicio_sessao=ts_inicio_sessao,
                 lim_parada=lim_parada,
+                auditor=auditor,
             )
 
 
@@ -1683,6 +1738,10 @@ def exibir_resumo_auditoria_analise(
     col_sem_cfg=None,
     col_b_in=None,
     col_b_out=None,
+    col_b1=None,
+    col_b4=None,
+    col_v_in=None,
+    col_v_out=None,
     lim_parada=1000.0,
     lim_rastejo=20000.0,
     h_turno=8.0,
@@ -1703,6 +1762,7 @@ def exibir_resumo_auditoria_analise(
     sp_col = col_sp if (col_sp and col_sp in df_acumulado.columns) else obter_coluna_setpoint_v4(df_acumulado)
     sem_col = col_sem_cfg if (col_sem_cfg and col_sem_cfg in df_acumulado.columns) else obter_coluna_sem_controle(df_acumulado)
 
+    b1_col = col_b1 if (col_b1 and col_b1 in df_acumulado.columns) else ("b1_pct" if "b1_pct" in df_acumulado.columns else None)
     b2_col = col_b_in if (col_b_in and col_b_in in df_acumulado.columns) else (
         "b2_pct" if "b2_pct" in df_acumulado.columns else (
             "accumulation_percentage_uip_to_ech_null" if "accumulation_percentage_uip_to_ech_null" in df_acumulado.columns else None
@@ -1713,6 +1773,9 @@ def exibir_resumo_auditoria_analise(
             "accumulation_percentage_ech_to_pz_null" if "accumulation_percentage_ech_to_pz_null" in df_acumulado.columns else None
         )
     )
+    b4_col = col_b4 if (col_b4 and col_b4 in df_acumulado.columns) else ("b4_pct" if "b4_pct" in df_acumulado.columns else None)
+    vin_col = col_v_in if (col_v_in and col_v_in in df_acumulado.columns) else ("v_in_cph" if "v_in_cph" in df_acumulado.columns else None)
+    vout_col = col_v_out if (col_v_out and col_v_out in df_acumulado.columns) else ("v_out_cph" if "v_out_cph" in df_acumulado.columns else None)
 
     dt_ciclo = dt_padrao_s if (dt_padrao_s is not None and dt_padrao_s > 0) else _estimar_cadencia_segundos(df_acumulado, padrao=10.0)
     dt_h = dt_ciclo / 3600.0
@@ -1838,22 +1901,34 @@ def exibir_resumo_auditoria_analise(
             print(f" • Desvio p/ V Ctrl      : {prod_real_gf - gf_esp_v4:+,.0f} gf ({v_med - sp_med:+,.0f} CPH)")
             conclusao_txt = "🟢 SEGUE LIGADO ATIVO (sem histórico Segue Off no filtro para confronto A/B)"
         elif oport_gf > 0:
-            print(f" • Saldo da Análise      : 🔻 Sem Segue deixou de produzir -{oport_gf:,.0f} gf (-{delta_cph:,.0f} CPH | Oport. V4: +{pct_s:.2f}%)")
+            print(f" • Saldo da Análise      : 🟢 Segue Ganharia +{oport_gf:,.0f} gf (+{delta_cph:,.0f} CPH | Oport. V4: +{pct_s:.2f}%)")
             conclusao_txt = f"🟢 VALE A PENA HABILITAR O SEGUE (+{oport_gf:,.0f} gf de ganho estimado neste período)"
         else:
-            print(f" • Saldo da Análise      : 🟢 Vatual ficou +{abs(oport_gf):,.0f} gf acima do V Controlador (+{abs(delta_cph):,.0f} CPH)")
-            conclusao_txt = "⏸️ Linha já rodou acima do Setpoint V4 neste recorte"
+            print(f" • Saldo da Análise      : 🔴 Segue Perderia -{abs(oport_gf):,.0f} gf (-{abs(delta_cph):,.0f} CPH)")
+            conclusao_txt = "⚠️ MÁQUINA MANUAL SUPERIOR AO SETPOINT V4 (manter manual neste recorte)"
     else:
         print(f" • Produção Tempo Ativo  : {prod_real_gf:,.0f} gf")
         conclusao_txt = "ℹ️ Sem coluna de referência (V Controlador / Sem Controle) para cálculo de saldo."
 
     buf_parts = []
+    if b1_col and b1_col in df_ativo.columns and df_ativo[b1_col].notna().any() and df_ativo[b1_col].max() > 1.0:
+        buf_parts.append(f"B1 Entrada: {_safe_float(df_ativo[b1_col].mean(), 0.0):.1f}%")
     if b2_col and b2_col in df_ativo.columns and df_ativo[b2_col].notna().any():
         buf_parts.append(f"B2 Entrada: {_safe_float(df_ativo[b2_col].mean(), 0.0):.1f}%")
     if b3_col and b3_col in df_ativo.columns and df_ativo[b3_col].notna().any():
         buf_parts.append(f"B3 Saída: {_safe_float(df_ativo[b3_col].mean(), 0.0):.1f}%")
+    if b4_col and b4_col in df_ativo.columns and df_ativo[b4_col].notna().any() and df_ativo[b4_col].max() > 1.0:
+        buf_parts.append(f"B4 Saída: {_safe_float(df_ativo[b4_col].mean(), 0.0):.1f}%")
     if buf_parts:
         print(f" • Buffers Médios (Ativo): {' | '.join(buf_parts)}")
+
+    viz_parts = []
+    if vin_col and vin_col in df_ativo.columns and df_ativo[vin_col].notna().any() and df_ativo[vin_col].max() > lim_parada:
+        viz_parts.append(f"Entrada (Vin): {_safe_float(df_ativo[vin_col].mean(), 0.0):,.0f} CPH")
+    if vout_col and vout_col in df_ativo.columns and df_ativo[vout_col].notna().any() and df_ativo[vout_col].max() > lim_parada:
+        viz_parts.append(f"Saída (Vout): {_safe_float(df_ativo[vout_col].mean(), 0.0):,.0f} CPH")
+    if viz_parts:
+        print(f" • Máquinas Vizinhas    : {' | '.join(viz_parts)}")
     print(f" • 💡 CONCLUSÃO          : {conclusao_txt}")
 
     col_motivo = "motivo_codigo" if "motivo_codigo" in df_mot_base.columns else (
@@ -1925,7 +2000,12 @@ def _exibir_resumo_grafana(
     df_sem_externo,
     titulo_base,
     ts_inicio_sessao=None,
-    lim_parada=1000.0
+    lim_parada=1000.0,
+    auditor=None,
+    col_b1=None,
+    col_b4=None,
+    col_v_in=None,
+    col_v_out=None,
 ):
     """Calcula e exibe Últimas 24h, Hora Atual e Da Hora Ligada para Frente."""
     if df_acumulado is None or len(df_acumulado) == 0:
@@ -2016,12 +2096,18 @@ def _exibir_resumo_grafana(
         col_sem_cfg=col_sem_cfg,
         col_b_in=col_b_in,
         col_b_out=col_b_out,
+        col_b1=col_b1,
+        col_b4=col_b4,
+        col_v_in=col_v_in,
+        col_v_out=col_v_out,
         lim_parada=lim_parada,
         lim_rastejo=lim_rastejo,
         h_turno=h_turno,
         df_sem_externo=df_sem_externo,
         dt_padrao_s=dt_padrao_s,
     )
+    if auditor is not None and hasattr(auditor, "exibir_relatorio"):
+        auditor.exibir_relatorio()
 
 
 def _montar_linha_status_grafana(
@@ -2045,7 +2131,8 @@ def _montar_linha_status_grafana(
     novas_amostras=None,
     ts_inicio_sessao=None,
     novas_sessao=None,
-    lim_parada=1000.0
+    lim_parada=1000.0,
+    auditor=None
 ):
     """Prepara e formata a linha de telemetria em tempo real para exibição imediata."""
     df_filtrado = filtrar_trava(df_acumulado, trava_filtro, col_trava=col_tr)
@@ -2073,6 +2160,7 @@ def _montar_linha_status_grafana(
         ts_inicio_sessao=ts_inicio_sessao,
         novas_sessao=novas_sessao,
         lim_parada=lim_parada,
+        auditor=auditor,
     )
     if soda_ativo:
         cnt_soda = cliente.buscar_contador_soda(cfg_soda)
@@ -2109,15 +2197,24 @@ def executar_modo_online_grafana(
     col_en = cfg_col.get("coluna_segue_habilitado")
     col_b_in = cfg_col.get("coluna_buffer_entrada_b2")
     col_b_out = cfg_col.get("coluna_buffer_saida_b3")
+    col_b1 = cfg_col.get("coluna_buffer_entrada_b1", "b1_pct")
+    col_b4 = cfg_col.get("coluna_buffer_saida_b4", "b4_pct")
+    col_v_in = cfg_col.get("coluna_velocidade_montante", "v_in_cph")
+    col_v_out = cfg_col.get("coluna_velocidade_jusante", "v_out_cph")
     col_sp = cfg_col.get("coluna_velocidade_v4")
     col_sem_cfg = cfg_col.get("coluna_velocidade_sem_controle")
+    col_st = cfg_col.get("coluna_status_maquina")
 
     lim_rastejo = float(cfg_an.get("limiar_rastejo_cph", 20000.0))
     lim_parada = float(cfg_an.get("velocidade_parada_cph", cfg_an.get("limiar_parada_cph", 1000.0)))
     lim_b_out = float(cfg_an.get("limiar_buffer_saida_gargalo_pct", 70.0))
     lim_b_in = float(cfg_an.get("limiar_buffer_entrada_min_pct", 30.0))
+    lim_b1 = float(cfg_an.get("limiar_buffer_b1_min_pct", 10.0))
+    lim_b4 = float(cfg_an.get("limiar_buffer_b4_max_pct", 85.0))
     h_turno = float(cfg_an.get("horas_turno_projecao", 8.0))
     trava_desc = _descrever_filtro_trava(trava_filtro)
+    habilitar_auditoria_paradas = bool(cfg_an.get("auditar_paradas_evitaveis", True))
+    max_dur_parada = float(cfg_an.get("max_duracao_parada_evitavel_min", 15.0))
 
     print("\n" + "═" * 70)
     print("   MEDIDOR DE GANHO INDUSTRIAL - STREAMING DIRETO DA API DO GRAFANA")
@@ -2129,6 +2226,7 @@ def executar_modo_online_grafana(
     print(f" ⏳ Janela Histórica  : {janela_historico}")
     print(f" 🛑 Velocidade Parada : <= {lim_parada:,.0f} CPH")
     print(f" 📊 Limiar Rastejo    : < {lim_rastejo:,.0f} CPH | Projeção Turno: {h_turno:.0f}h")
+    print(f" 📦 Limiares Buffer V4: B3 Saída >= {lim_b_out:.2f}% | B2 Entrada <= {lim_b_in:.2f}% (Otimizador V4)")
     if soda_ativo:
         print(f" 🍾 Auditoria SODA    : DB: {cfg_soda.get('database')} (DS: {cfg_soda.get('datasource')}) | Eq: {cfg_soda.get('equipment_name')}")
     if query_template:
@@ -2178,6 +2276,31 @@ def executar_modo_online_grafana(
             if df_sem_externo is not None:
                 df_sem_externo = filtrar_trava(df_sem_externo, trava_filtro, col_trava=col_tr)
 
+        auditor_paradas = None
+        if habilitar_auditoria_paradas and AuditorParadasEvitaveis is not None:
+            auditor_paradas = AuditorParadasEvitaveis(
+                lim_b3=lim_b_out,
+                lim_b2=lim_b_in,
+                lim_b1=lim_b1,
+                lim_b4=lim_b4,
+                max_duracao_evitavel_min=max_dur_parada,
+                col_v=col_v,
+                col_tr=col_tr,
+                col_sp=col_sp,
+                col_b1=col_b1,
+                col_b2=col_b_in,
+                col_b3=col_b_out,
+                col_b4=col_b4,
+                col_v_in=col_v_in,
+                col_v_out=col_v_out,
+                col_en=col_en,
+                col_status=col_st,
+                lim_rastejo=lim_rastejo,
+                lim_parada=lim_parada,
+            )
+            if not df_acumulado.empty:
+                auditor_paradas.auditar_dataframe(df_acumulado)
+
         if df_acumulado.empty:
             print(f"⚠ Nenhum ponto retornado para a medição '{cliente.measurement}' no intervalo inicial.")
             print("➔ Modo streaming ativo: aguardando chegada de novos pontos do CLP/Controlador...")
@@ -2209,6 +2332,11 @@ def executar_modo_online_grafana(
                 titulo_base=f"RESUMO PARCIAL INICIAL (LINHA {cliente.measurement})",
                 ts_inicio_sessao=ts_inicio_sessao,
                 lim_parada=lim_parada,
+                auditor=auditor_paradas,
+                col_b1=col_b1,
+                col_b4=col_b4,
+                col_v_in=col_v_in,
+                col_v_out=col_v_out,
             )
             msg_inicial = _montar_linha_status_grafana(
                 cliente=cliente,
@@ -2232,6 +2360,7 @@ def executar_modo_online_grafana(
                 ts_inicio_sessao=ts_inicio_sessao,
                 novas_sessao=novas_sessao,
                 lim_parada=lim_parada,
+                auditor=auditor_paradas,
             )
             sys.stdout.write(msg_inicial)
             sys.stdout.flush()
@@ -2291,6 +2420,9 @@ def executar_modo_online_grafana(
 
             ultimo_segue_on = _verificar_transicao_segue_ligado(df_acumulado, col_en, ultimo_segue_on)
 
+            if auditor_paradas is not None and not df_acumulado.empty:
+                auditor_paradas.processar_ponto(df_acumulado.iloc[-1])
+
             msg_linha = _montar_linha_status_grafana(
                 cliente=cliente,
                 df_acumulado=df_acumulado,
@@ -2313,6 +2445,7 @@ def executar_modo_online_grafana(
                 ts_inicio_sessao=ts_inicio_sessao,
                 novas_sessao=novas_sessao,
                 lim_parada=lim_parada,
+                auditor=auditor_paradas,
             )
             sys.stdout.write(msg_linha)
             sys.stdout.flush()
@@ -2341,6 +2474,11 @@ def executar_modo_online_grafana(
                 titulo_base=f"RESUMO DA SESSÃO ONLINE GRAFANA (LINHA {measurement})",
                 ts_inicio_sessao=ts_inicio_sessao,
                 lim_parada=lim_parada,
+                auditor=auditor_paradas,
+                col_b1=col_b1,
+                col_b4=col_b4,
+                col_v_in=col_v_in,
+                col_v_out=col_v_out,
             )
         else:
             print(" ⚠️ Nenhuma amostra foi carregada antes da interrupção para consolidar o resumo.")
@@ -2363,10 +2501,12 @@ def main():
     parser.add_argument("csv", nargs="?", default=None, help="Arquivo CSV com dados (opcional caso use --online-grafana)")
     parser.add_argument("--config", default=None, help="Arquivo JSON de configuração (não-inline) com dados raw de conexão e query")
     parser.add_argument("--csv-sem-controle", help="Segundo arquivo opcional com dados sem controle")
-    parser.add_argument("--trava", type=str, default=None, help="Filtrar por trava de entrada: 1 (aberta / fluxo livre, padrão), 0 (fechada / bloqueada) ou 'all'")
+    parser.add_argument("--trava", type=str, default=None, help="Filtrar por trava de entrada: 0 (aberta / entrando garrafas, padrão), 1 (fechada / bloqueada) ou 'all'")
     parser.add_argument("--velocidade-parada", "--limiar-parada", dest="velocidade_parada", type=float, default=None, help="Velocidade (CPH) abaixo ou igual à qual a máquina é considerada em PARADA (padrão: 1000 CPH)")
     parser.add_argument("--online", action="store_true", help="Executar em modo streaming/online monitorando arquivo CSV local")
     parser.add_argument("--intervalo", "--tempo-atualizacao", dest="intervalo", type=float, default=None, help="Tempo de atualização em segundos para varredura do modo online (padrão: 5.0s)")
+    parser.add_argument("--auditar-paradas", dest="auditar_paradas", action="store_true", default=None, help="Audita paradas e travas evitáveis pelo Segue V4 (padrão: lê de config_medidor.json ou True)")
+    parser.add_argument("--sem-auditar-paradas", "--no-auditar-paradas", dest="auditar_paradas", action="store_false", help="Desabilita a auditoria de paradas e travas evitáveis")
 
     # Parâmetros de Conexão Direta ao Grafana (idênticos ao obter_dados_grafana.py)
     parser.add_argument("--listar-colunas", "-l", action="store_true", help="Inspeciona e lista todas as colunas disponíveis antes de rodar o cálculo")
@@ -2380,6 +2520,13 @@ def main():
     parser.add_argument("--measurement", default=None, help="Nome da measurement (tabela/linha) no InfluxDB (ex: 512, 501, 512_v4)")
     parser.add_argument("--org", default=None, help="Organização do InfluxDB")
     parser.add_argument("--janela", default=None, help="Janela de histórico inicial (ex: 2h, 4h, 8h, 24h; padrão: 24h)")
+    parser.add_argument("--col-status", default=None, help="Nome da coluna de status da máquina LMS/CLP (padrão: status_maquina_int)")
+    parser.add_argument("--col-b1", default=None, help="Nome da coluna de buffer de entrada B1 (padrão: b1_pct)")
+    parser.add_argument("--col-b4", default=None, help="Nome da coluna de buffer de saída B4 (padrão: b4_pct)")
+    parser.add_argument("--col-v-in", default=None, help="Nome da coluna de velocidade da máquina montante (padrão: v_in_cph)")
+    parser.add_argument("--col-v-out", default=None, help="Nome da coluna de velocidade da máquina jusante (padrão: v_out_cph)")
+    parser.add_argument("--lim-b1", type=float, default=None, help="Limiar mínimo de B1 em pct para falta externa (padrão: 10.0 pct)")
+    parser.add_argument("--lim-b4", type=float, default=None, help="Limiar máximo de B4 em pct para acúmulo externo (padrão: 85.0 pct)")
     args = parser.parse_args()
 
     # Carregar configuração JSON (não-inline) se disponível
@@ -2447,7 +2594,7 @@ def main():
     measurement_json = extrair_campo(fontes_conexao, "measurement", "Grafana_Measurement", "grafana_measurement", "measurement_destino", "measurement_origem", "tabela", "linha")
     measurement = args.measurement or measurement_json or "512_v4"
 
-    trava_filtro = args.trava if args.trava is not None else extrair_campo(fontes_proc, "trava_filtro", padrao="1")
+    trava_filtro = args.trava if args.trava is not None else extrair_campo(fontes_proc, "trava_filtro", padrao="0")
     janela = args.janela or extrair_campo(fontes_proc, "janela_historico", "janela", padrao="24h")
 
     intervalo_padrao = float(extrair_campo(
@@ -2466,8 +2613,13 @@ def main():
     col_en = extrair_campo(fontes_colunas, "coluna_segue_habilitado", "tag_segue_habilitado", "col_segue", "segue_habilitado", padrao="segue_habilitado")
     col_b_in = extrair_campo(fontes_colunas, "coluna_buffer_entrada_b2", "Col_Buffer_Entrada", "COL_B2", "b2_pct", padrao="b2_pct")
     col_b_out = extrair_campo(fontes_colunas, "coluna_buffer_saida_b3", "Col_Buffer_Saida", "COL_B3", "b3_pct", padrao="b3_pct")
+    col_b1 = args.col_b1 or extrair_campo(fontes_colunas, "coluna_buffer_entrada_b1", "col_b1", "b1_pct", padrao="b1_pct")
+    col_b4 = args.col_b4 or extrair_campo(fontes_colunas, "coluna_buffer_saida_b4", "col_b4", "b4_pct", padrao="b4_pct")
+    col_v_in = args.col_v_in or extrair_campo(fontes_colunas, "coluna_velocidade_montante", "col_v_in", "v_in_cph", padrao="v_in_cph")
+    col_v_out = args.col_v_out or extrair_campo(fontes_colunas, "coluna_velocidade_jusante", "col_v_out", "v_out_cph", padrao="v_out_cph")
     col_sp = extrair_campo(fontes_colunas, "coluna_velocidade_v4", "v_setpoint_cph", "velocidade_v4_cph", padrao="v_setpoint_cph")
     col_sem = extrair_campo(fontes_colunas, "coluna_velocidade_sem_controle", "velocidade_maquina_sem_controle_cph", "velocidade_maquina_sem_controle", padrao="velocidade_maquina_sem_controle_cph")
+    col_st = args.col_status or extrair_campo(fontes_colunas, "coluna_status_maquina", "tag_status_maquina", "col_status", "status_maquina_int", "status_maquina_codigo", "status_maquina", padrao="status_maquina_int")
 
     # Fallback automático para Controle_Velocidade_4/config_colunas.json se parâmetros não estiverem definidos
     caminho_colunas_v4 = os.path.join(os.path.dirname(DIRETORIO_ATUAL), "Controle_Velocidade_4", "config_colunas.json")
@@ -2506,6 +2658,8 @@ def main():
     lim_parada = float(args.velocidade_parada) if args.velocidade_parada is not None else lim_parada_cfg
     lim_b_out = float(extrair_campo(fontes_proc, "limiar_buffer_saida_gargalo_pct", padrao=padrao_b3))
     lim_b_in = float(extrair_campo(fontes_proc, "limiar_buffer_entrada_min_pct", padrao=padrao_b2))
+    lim_b1 = float(args.lim_b1) if args.lim_b1 is not None else float(extrair_campo(fontes_proc, "limiar_buffer_b1_min_pct", padrao=10.0))
+    lim_b4 = float(args.lim_b4) if args.lim_b4 is not None else float(extrair_campo(fontes_proc, "limiar_buffer_b4_max_pct", padrao=85.0))
     h_turno = float(extrair_campo(fontes_proc, "horas_turno_projecao", padrao=8.0))
 
     csv_sem = args.csv_sem_controle or extrair_campo(fontes_proc, "csv_sem_controle")
@@ -2519,15 +2673,28 @@ def main():
         "coluna_segue_habilitado": col_en,
         "coluna_buffer_entrada_b2": col_b_in,
         "coluna_buffer_saida_b3": col_b_out,
+        "coluna_buffer_entrada_b1": col_b1,
+        "coluna_buffer_saida_b4": col_b4,
+        "coluna_velocidade_montante": col_v_in,
+        "coluna_velocidade_jusante": col_v_out,
         "coluna_velocidade_v4": col_sp,
-        "coluna_velocidade_sem_controle": col_sem
+        "coluna_velocidade_sem_controle": col_sem,
+        "coluna_status_maquina": col_st
     }
+    auditar_paradas_json = extrair_campo(fontes_proc, "auditar_paradas_evitaveis", "auditar_paradas", padrao=True)
+    habilitar_paradas = args.auditar_paradas if args.auditar_paradas is not None else _interpretar_bool(auditar_paradas_json)
+    max_dur_parada = float(extrair_campo(fontes_proc, "max_duracao_parada_evitavel_min", padrao=15.0))
+
     cfg_analise_resolvido = {
         "limiar_rastejo_cph": lim_rastejo,
         "velocidade_parada_cph": lim_parada,
         "limiar_buffer_saida_gargalo_pct": lim_b_out,
         "limiar_buffer_entrada_min_pct": lim_b_in,
-        "horas_turno_projecao": h_turno
+        "limiar_buffer_b1_min_pct": lim_b1,
+        "limiar_buffer_b4_max_pct": lim_b4,
+        "horas_turno_projecao": h_turno,
+        "auditar_paradas_evitaveis": habilitar_paradas,
+        "max_duracao_parada_evitavel_min": max_dur_parada
     }
 
     # Modo de Inspeção Prévia de Colunas (restaura fallback robusto que funciona em qualquer InfluxDB)
@@ -2663,7 +2830,15 @@ def main():
         if not caminho_csv:
             print("❌ Erro: Forneça o caminho do arquivo CSV para monitoramento online (ex: python medir_ganho.py dados.csv --online)")
             return
-        executar_modo_online(caminho_csv, trava_filtro=trava_filtro, intervalo_s=intervalo if args.intervalo is not None else 2.0, caminho_sem=csv_sem, lim_parada=lim_parada)
+        executar_modo_online(
+            caminho_csv,
+            trava_filtro=trava_filtro,
+            intervalo_s=intervalo if args.intervalo is not None else 2.0,
+            caminho_sem=csv_sem,
+            lim_parada=lim_parada,
+            auditar_paradas=habilitar_paradas,
+            max_dur_parada=max_dur_parada,
+        )
         return
 
     # Modo 3: Modo Estático / Batch
@@ -2732,6 +2907,33 @@ def main():
             else:
                 _exibir_quadro_janela(tit_lig, res_pos, trava_filtro=trava_filtro)
 
+    col_st_batch = cfg_colunas_resolvido.get("coluna_status_maquina")
+    if not col_st_batch or col_st_batch not in df_principal.columns:
+        col_st_batch = obter_coluna_status_maquina(df_principal)
+
+    auditor_paradas = None
+    if habilitar_paradas and AuditorParadasEvitaveis is not None:
+        auditor_paradas = AuditorParadasEvitaveis(
+            lim_b3=lim_b_out,
+            lim_b2=lim_b_in,
+            lim_b1=lim_b1,
+            lim_b4=lim_b4,
+            max_duracao_evitavel_min=max_dur_parada,
+            col_v=col_v,
+            col_tr=col_t,
+            col_sp=col_sp,
+            col_b1=col_b1,
+            col_b2=col_b_in,
+            col_b3=col_b_out,
+            col_b4=col_b4,
+            col_v_in=col_v_in,
+            col_v_out=col_v_out,
+            col_en=col_en,
+            col_status=col_st_batch,
+            lim_rastejo=lim_rastejo,
+            lim_parada=lim_parada,
+        )
+
     def _auditar_batch(df_sem_ext=None):
         exibir_resumo_auditoria_analise(
             df_acumulado=df_principal,
@@ -2743,12 +2945,19 @@ def main():
             col_sem_cfg=col_sem,
             col_b_in=col_b_in,
             col_b_out=col_b_out,
+            col_b1=col_b1,
+            col_b4=col_b4,
+            col_v_in=col_v_in,
+            col_v_out=col_v_out,
             lim_parada=lim_parada,
             lim_rastejo=lim_rastejo,
             h_turno=h_turno,
             df_sem_externo=df_sem_ext,
             dt_padrao_s=dt_padrao_batch,
         )
+        if auditor_paradas is not None:
+            auditor_paradas.auditar_dataframe(df_principal)
+            auditor_paradas.exibir_relatorio()
 
     # Caso 1: Dois arquivos passados
     if args.csv_sem_controle:

@@ -33,6 +33,9 @@ ARQUIVO_CONFIG = os.path.join(BASE_DIR, "config_colunas.json")
 ARQUIVO_MOTIVOS = os.path.join(BASE_DIR, "motivos_modulacao_enum.json")
 
 MIN_MODULACAO = 0.75
+OTIMIZAR_MIN_MODULACAO = True
+MIN_MOD_BUSCA_MIN = 0.75
+MIN_MOD_BUSCA_MAX = 0.90
 MAX_MODULACAO = 1.00
 VELOCIDADE_NOMINAL_ECH = 90000.0
 LIMIAR_VELOCIDADE_MANUTENCAO = 30000.0
@@ -92,6 +95,9 @@ if os.path.exists(ARQUIVO_CONFIG):
             COL_V_JUSANTE  = cfg.get("COL_V_Entrada_Pos_Saida", COL_V_JUSANTE)
             
             MIN_MODULACAO = float(cfg.get("Min_Modulacao", MIN_MODULACAO))
+            MIN_MOD_BUSCA_MIN = float(cfg.get("Min_Modulacao_Min", 0.75))
+            MIN_MOD_BUSCA_MAX = float(cfg.get("Min_Modulacao_Max", 0.90))
+            OTIMIZAR_MIN_MODULACAO = True
             MAX_MODULACAO = float(cfg.get("Max_Modulacao", MAX_MODULACAO))
             FATOR_SOBREMARCHA = float(cfg.get("Fator_Sobremarcha", FATOR_SOBREMARCHA))
             MAX_RAMPA_CPH_PASSO = float(cfg.get("Max_Rampa_CPH_Passo", MAX_RAMPA_CPH_PASSO))
@@ -270,31 +276,37 @@ def vec_trapezoidal(x_arr, a, b, c, d):
 
 def simular_controle_v4(x_params, override_vel_nominal=None):
     if TEM_B1:
-        # Modo 9 parâmetros reais (Com B1)
+        # Modo Com B1 (9 parâmetros fixos ou 10 com busca de min_mod)
         b1_lim = np.clip(x_params[0], 10.0, 30.0)
-        b2_lim = np.clip(x_params[1], 15.0, 45.0)
-        b3_lim = np.clip(x_params[2], 65.0, 80.0)
+        b2_lim = np.clip(x_params[1], 28.0, 45.0)
+        b3_lim = np.clip(x_params[2], 65.0, 85.0)
         b4_lim = np.clip(x_params[3], 75.0, 90.0)
-        rampa_b2 = np.clip(x_params[4], 10.0, 35.0)
-        rampa_b3 = np.clip(x_params[5], 10.0, 35.0)
+        rampa_b2 = np.clip(x_params[4], 15.0, 30.0)
+        rampa_b3 = np.clip(x_params[5], 10.0, 30.0)
         antecip_b1 = np.clip(x_params[6], 5.0, 30.0)
         antecip_b4 = np.clip(x_params[7], 5.0, 30.0)
         peso_retomada = np.clip(x_params[8], 0.10, 0.60)
-        min_mod = MIN_MODULACAO  # Parâmetro Mestre Soberano (respeita estritamente config_colunas.json)
-        fator_sprint = float(FATOR_SOBREMARCHA)  # Parâmetro Mestre Soberano (respeita estritamente config_colunas.json)
+        if OTIMIZAR_MIN_MODULACAO:
+            min_mod = float(np.clip(x_params[9] / 100.0, MIN_MOD_BUSCA_MIN, MIN_MOD_BUSCA_MAX))
+        else:
+            min_mod = MIN_MODULACAO
+        fator_sprint = float(FATOR_SOBREMARCHA)
     else:
-        # Modo 7 parâmetros reais (Sem B1)
+        # Modo Sem B1 (7 parâmetros fixos ou 8 com busca de min_mod)
         b1_lim = 0.0
         antecip_b1 = 0.0
-        b2_lim = np.clip(x_params[0], 15.0, 45.0)
-        b3_lim = np.clip(x_params[1], 65.0, 80.0)
+        b2_lim = np.clip(x_params[0], 28.0, 45.0)
+        b3_lim = np.clip(x_params[1], 65.0, 85.0)
         b4_lim = np.clip(x_params[2], 75.0, 90.0)
-        rampa_b2 = np.clip(x_params[3], 10.0, 35.0)
-        rampa_b3 = np.clip(x_params[4], 10.0, 35.0)
+        rampa_b2 = np.clip(x_params[3], 15.0, 30.0)
+        rampa_b3 = np.clip(x_params[4], 10.0, 30.0)
         antecip_b4 = np.clip(x_params[5], 5.0, 30.0)
         peso_retomada = np.clip(x_params[6], 0.10, 0.60)
-        min_mod = MIN_MODULACAO  # Parâmetro Mestre Soberano (respeita estritamente config_colunas.json)
-        fator_sprint = float(FATOR_SOBREMARCHA)  # Parâmetro Mestre Soberano (respeita estritamente config_colunas.json)
+        if OTIMIZAR_MIN_MODULACAO:
+            min_mod = float(np.clip(x_params[7] / 100.0, MIN_MOD_BUSCA_MIN, MIN_MOD_BUSCA_MAX))
+        else:
+            min_mod = MIN_MODULACAO
+        fator_sprint = float(FATOR_SOBREMARCHA)
 
     vel_nominal = override_vel_nominal if override_vel_nominal is not None else VELOCIDADE_NOMINAL_ECH
     v_nominal = vel_nominal * MAX_MODULACAO
@@ -387,32 +399,48 @@ def simular_controle_v4(x_params, override_vel_nominal=None):
         v_otimizada[i] = v_atual
 
     # Métricas de Função Objetivo
+    fator_porte = vel_nominal / 90000.0
     producao = np.sum(v_otimizada) / 3600.0 * time_step
     paradas_soco = np.sum((v_otimizada > (vel_nominal * min_mod + 500.0)) & ((b2_hist <= 10.0) | (b3_hist >= 90.0)))
-    penalidade_acel = np.sum((np.diff(v_otimizada) / 1000.0) ** 2)
+    penalidade_acel = np.sum((np.diff(v_otimizada) / 1000.0) ** 2) * (fator_porte ** 0.5)
+
+    # Risco de estresse no buffer: operar em alta modulação quando o buffer está em nível de perigo
+    # Penaliza modulação excessivamente agressiva em linhas com buffers curtos ou paradas longas
+    stress_critico = np.maximum(0.0, (v_otimizada - 0.75 * vel_nominal) / (0.25 * vel_nominal))
+    penalidade_stress_buffer = np.sum(((b2_hist <= 15.0) | (b3_hist >= 85.0)) * stress_critico) * 200.0 * fator_porte
+
+    # Risco iminente de intertravamento físico do CLP (buffer <= 10% ou >= 90% rodando acima de 82% nominal)
+    amostras_intertrav_iminente = np.sum(((b2_hist <= 10.0) | (b3_hist >= 90.0)) & (v_otimizada > 0.82 * vel_nominal))
+    penalidade_intertrav = amostras_intertrav_iminente * 1200.0 * fator_porte
 
     if TEM_B1:
-        # 9 Parâmetros Reais: b1_lim, b2_lim, b3_lim, b4_lim, rampa_b2, rampa_b3, antecip_b1, antecip_b4, peso_retomada
+        # Parâmetros Reais (9 padrão ou 10 com busca de min_mod)
         limites = [
-            (10, 30), (15, 45), (65, 80), (75, 90),
-            (10, 35), (10, 35), (5, 30), (5, 30),
+            (10.0, 30.0), (28.0, 45.0), (65.0, 85.0), (75.0, 90.0),
+            (15.0, 30.0), (10.0, 30.0), (5.0, 30.0), (5.0, 30.0),
             (0.10, 0.60)
         ]
+        if OTIMIZAR_MIN_MODULACAO:
+            limites.append((MIN_MOD_BUSCA_MIN * 100.0, MIN_MOD_BUSCA_MAX * 100.0))
     else:
-        # 7 Parâmetros Reais: b2_lim, b3_lim, b4_lim, rampa_b2, rampa_b3, antecip_b4, peso_retomada
+        # Parâmetros Reais (7 padrão ou 8 com busca de min_mod)
         limites = [
-            (15, 45), (65, 80), (75, 90),
-            (10, 35), (10, 35), (5, 30),
+            (28.0, 45.0), (65.0, 85.0), (75.0, 90.0),
+            (15.0, 30.0), (10.0, 30.0), (5.0, 30.0),
             (0.10, 0.60)
         ]
+        if OTIMIZAR_MIN_MODULACAO:
+            limites.append((MIN_MOD_BUSCA_MIN * 100.0, MIN_MOD_BUSCA_MAX * 100.0))
 
     penalidade_bounds = 0.0
     for i, val in enumerate(x_params):
         inf, sup = limites[i]
-        if val < inf: penalidade_bounds += (inf - val) ** 2 * 100000.0
-        if val > sup: penalidade_bounds += (val - sup) ** 2 * 100000.0
+        escala = max(1e-4, sup - inf)
+        peso_param = 100000.0 / (escala ** 2)
+        if val < inf: penalidade_bounds += ((inf - val) ** 2) * peso_param
+        if val > sup: penalidade_bounds += ((val - sup) ** 2) * peso_param
 
-    score = producao - (paradas_soco * 2500.0) - (penalidade_acel * 15.0) - penalidade_bounds
+    score = producao - (paradas_soco * 2500.0 * fator_porte) - (penalidade_acel * 15.0) - penalidade_stress_buffer - penalidade_intertrav - (penalidade_bounds * fator_porte)
     return score, producao, v_otimizada, v_sug_bruta
 
 # Função wrapper para o CMA-ES
@@ -501,8 +529,8 @@ def cma_es(func, x0, sigma0=1.5, max_iter=150, seed=42):
 
 # Ponto de Partida Inicial
 if TEM_B1:
-    # 9 Parâmetros reais (Com B1)
-    x_inicial = np.array([
+    # 9 ou 10 Parâmetros reais (Com B1)
+    x_inicial_lista = [
         20.0,  # b1_lim
         30.0,  # b2_lim
         70.0,  # b3_lim
@@ -512,18 +540,24 @@ if TEM_B1:
         15.0,  # antecip_b1
         15.0,  # antecip_b4
         0.35   # peso_retomada
-    ])
+    ]
+    if OTIMIZAR_MIN_MODULACAO:
+        x_inicial_lista.append(float(np.clip(MIN_MODULACAO * 100.0, MIN_MOD_BUSCA_MIN * 100.0, MIN_MOD_BUSCA_MAX * 100.0)))
+    x_inicial = np.array(x_inicial_lista, dtype=float)
 else:
-    # 7 Parâmetros reais (Sem B1)
-    x_inicial = np.array([
-        30.0,  # b2_lim
-        70.0,  # b3_lim
+    # 7 ou 8 Parâmetros reais (Sem B1)
+    x_inicial_lista = [
+        32.0,  # b2_lim
+        72.0,  # b3_lim
         85.0,  # b4_lim
         20.0,  # rampa_b2
-        20.0,  # rampa_b3
+        18.0,  # rampa_b3
         15.0,  # antecip_b4
-        0.35   # peso_retomada
-    ])
+        0.25   # peso_retomada
+    ]
+    if OTIMIZAR_MIN_MODULACAO:
+        x_inicial_lista.append(float(np.clip(MIN_MODULACAO * 100.0, MIN_MOD_BUSCA_MIN * 100.0, MIN_MOD_BUSCA_MAX * 100.0)))
+    x_inicial = np.array(x_inicial_lista, dtype=float)
 
 melhores_params, melhor_score, hist_scores = cma_es(
     func=obj_cma,
@@ -540,27 +574,33 @@ _, producao_otimizada, v_sug_final, v_alvo_bruta = simular_controle_v4(melhores_
 # =====================================================================
 if TEM_B1:
     b1_opt = float(np.clip(melhores_params[0], 10.0, 30.0))
-    b2_opt = float(np.clip(melhores_params[1], 15.0, 50.0))
-    b3_opt = float(np.clip(melhores_params[2], 50.0, 85.0))
+    b2_opt = float(np.clip(melhores_params[1], 28.0, 45.0))
+    b3_opt = float(np.clip(melhores_params[2], 65.0, 85.0))
     b4_opt = float(np.clip(melhores_params[3], 70.0, 90.0))
-    rampa_b2_opt = float(np.clip(melhores_params[4], 10.0, 35.0))
-    rampa_b3_opt = float(np.clip(melhores_params[5], 10.0, 35.0))
+    rampa_b2_opt = float(np.clip(melhores_params[4], 15.0, 30.0))
+    rampa_b3_opt = float(np.clip(melhores_params[5], 10.0, 30.0))
     antecip_b1_opt = float(np.clip(melhores_params[6], 5.0, 30.0))
     antecip_b4_opt = float(np.clip(melhores_params[7], 5.0, 30.0))
     peso_retomada_opt = float(np.clip(melhores_params[8], 0.10, 0.60))
-    min_mod_opt = float(MIN_MODULACAO)
+    if OTIMIZAR_MIN_MODULACAO:
+        min_mod_opt = float(np.clip(melhores_params[9] / 100.0, MIN_MOD_BUSCA_MIN, MIN_MOD_BUSCA_MAX))
+    else:
+        min_mod_opt = float(MIN_MODULACAO)
     fator_sprint_opt = float(FATOR_SOBREMARCHA)
 else:
     b1_opt = None
     antecip_b1_opt = None
-    b2_opt = float(np.clip(melhores_params[0], 15.0, 50.0))
-    b3_opt = float(np.clip(melhores_params[1], 50.0, 85.0))
+    b2_opt = float(np.clip(melhores_params[0], 28.0, 45.0))
+    b3_opt = float(np.clip(melhores_params[1], 65.0, 85.0))
     b4_opt = float(np.clip(melhores_params[2], 70.0, 90.0))
-    rampa_b2_opt = float(np.clip(melhores_params[3], 10.0, 35.0))
-    rampa_b3_opt = float(np.clip(melhores_params[4], 10.0, 35.0))
+    rampa_b2_opt = float(np.clip(melhores_params[3], 15.0, 30.0))
+    rampa_b3_opt = float(np.clip(melhores_params[4], 10.0, 30.0))
     antecip_b4_opt = float(np.clip(melhores_params[5], 5.0, 30.0))
     peso_retomada_opt = float(np.clip(melhores_params[6], 0.10, 0.60))
-    min_mod_opt = float(MIN_MODULACAO)
+    if OTIMIZAR_MIN_MODULACAO:
+        min_mod_opt = float(np.clip(melhores_params[7] / 100.0, MIN_MOD_BUSCA_MIN, MIN_MOD_BUSCA_MAX))
+    else:
+        min_mod_opt = float(MIN_MODULACAO)
     fator_sprint_opt = float(FATOR_SOBREMARCHA)
 
 # Carregar mapa de motivos
@@ -672,6 +712,23 @@ if os.path.exists(caminho_opc_json):
             print("➔ Velocidade nominal, fator_sprint, rampas e banda morta sincronizados automaticamente em 'config_opc_v4.json'.")
     except Exception as e:
         print(f"⚠️ Aviso ao sincronizar 'config_opc_v4.json': {e}")
+
+# Sincronização automática do piso de modulação no config_colunas.json
+if os.path.exists(ARQUIVO_CONFIG):
+    try:
+        with open(ARQUIVO_CONFIG, "r", encoding="utf-8") as f_cfg:
+            cfg_col = json.load(f_cfg)
+        cfg_col["Min_Modulacao"] = round(min_mod_opt, 3)
+        cfg_col.pop("Otimizar_Min_Modulacao", None)
+        cfg_col.pop("Min_Modulacao_Min", None)
+        cfg_col.pop("Min_Modulacao_Max", None)
+        cfg_col.pop("Faixa_Busca_Modulacao_Min", None)
+        cfg_col.pop("Faixa_Busca_Modulacao_Max", None)
+        with open(ARQUIVO_CONFIG, "w", encoding="utf-8") as f_cfg:
+            json.dump(cfg_col, f_cfg, indent=2, ensure_ascii=False)
+        print(f"➔ Piso de modulação ótimo ({min_mod_opt*100:.1f}% / {round(min_mod_opt, 3)}) sincronizado em 'config_colunas.json'.")
+    except Exception as e:
+        print(f"⚠️ Aviso ao atualizar 'config_colunas.json': {e}")
 
 # =====================================================================
 # 6. GERAÇÃO AUTOMÁTICA DE CÓDIGO AUTÔNOMO E CONTROLADORES LIVE
@@ -943,7 +1000,10 @@ for m_id, count in contagem_motivos.items():
 rel.append("")
 rel.append("[PARÂMETROS OTIMIZADOS V4]")
 rel.append(f"➔ Velocidade Nominal Enchedora: {int(VELOCIDADE_NOMINAL_ECH):,} CPH")
-rel.append(f"➔ Piso de Modulação Seguro     : {min_mod_opt*100:.1f}% ({int(VELOCIDADE_NOMINAL_ECH * min_mod_opt):,} CPH)")
+if OTIMIZAR_MIN_MODULACAO:
+    rel.append(f"➔ Piso de Modulação (CMA-ES)  : {min_mod_opt*100:.1f}% ({int(VELOCIDADE_NOMINAL_ECH * min_mod_opt):,} CPH) [Busca Automática: {MIN_MOD_BUSCA_MIN*100:.0f}% a {MIN_MOD_BUSCA_MAX*100:.0f}%]")
+else:
+    rel.append(f"➔ Piso de Modulação Seguro     : {min_mod_opt*100:.1f}% ({int(VELOCIDADE_NOMINAL_ECH * min_mod_opt):,} CPH) [Fixo config]")
 rel.append(f"➔ Teto Sprint / Sobrevelocidade: {fator_sprint_opt*100:.1f}% ({int(VELOCIDADE_NOMINAL_ECH * fator_sprint_opt):,} CPH)")
 rel.append(f"➔ Rampa Mecânica Máxima (Slew) : {MAX_RAMPA_CPH_PASSO:.0f} CPH por passo de 30s ({MAX_RAMPA_CPH_PASSO/30:.1f} CPH/s)")
 rel.append(f"➔ Gatilho Falta Entrada (B2)   : < {b2_opt:.1f}% (Rampa: {rampa_b2_opt:.1f}%)")

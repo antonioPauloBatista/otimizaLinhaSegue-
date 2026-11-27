@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>LPP - Lição Ponto a Ponto: Regras do Segue</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+    body { background-color: #0f172a; color: #f8fafc; padding: 24px; display: flex; justify-content: center; }
+    .container { max-width: 1100px; width: 100%; }
+    
+    /* Header Card */
+    .header { background: linear-gradient(135deg, #1e293b, #0f172a); border: 2px solid #3b82f6; border-radius: 12px; padding: 20px 28px; margin-bottom: 24px; display: flex; justify-content: space-between; align-items: center; box-shadow: 0 10px 25px rgba(0,0,0,0.5); }
+    .header-title h1 { font-size: 24px; color: #60a5fa; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 1px; }
+    .header-title p { font-size: 14px; color: #94a3b8; }
+    .badge-lpp { background: #eab308; color: #000; font-weight: bold; padding: 8px 16px; border-radius: 6px; font-size: 13px; text-align: center; }
+
+    /* Buffer Concept Visual */
+    .section-title { font-size: 18px; color: #38bdf8; margin: 24px 0 14px 0; display: flex; align-items: center; gap: 8px; text-transform: uppercase; letter-spacing: 0.5px; }
+    .buffer-box { background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 20px; margin-bottom: 24px; }
+    
+    .belt-diagram { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 15px 0; flex-wrap: wrap; }
+    .machine-node { background: #0284c7; color: white; padding: 14px 20px; border-radius: 8px; font-weight: bold; text-align: center; min-width: 140px; box-shadow: 0 4px 10px rgba(0,0,0,0.3); }
+    .machine-node.ench { background: #2563eb; border: 2px solid #60a5fa; }
+    .machine-node.pz { background: #d97706; }
+    
+    .buffer-track { flex: 1; min-width: 200px; background: #0f172a; border: 2px dashed #475569; border-radius: 8px; padding: 12px; text-align: center; position: relative; }
+    .buffer-label { font-size: 12px; color: #94a3b8; margin-bottom: 8px; font-weight: bold; text-transform: uppercase; }
+    .buffer-meter { height: 18px; background: #334155; border-radius: 9px; overflow: hidden; display: flex; }
+    .meter-danger-low { width: 26%; background: #ef4444; }
+    .meter-normal { width: 56%; background: #22c55e; }
+    .meter-danger-high { width: 18%; background: #f97316; }
+    .meter-legend { display: flex; justify-content: space-between; font-size: 11px; color: #94a3b8; margin-top: 6px; }
+
+    /* Cards Grid */
+    .cards-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 20px; }
+    
+    .rule-card { background: #1e293b; border-radius: 12px; border-left: 6px solid #64748b; padding: 20px; display: flex; flex-direction: column; justify-content: space-between; box-shadow: 0 4px 15px rgba(0,0,0,0.3); transition: transform 0.2s; }
+    .rule-card:hover { transform: translateY(-3px); }
+    
+    .card-p1 { border-left-color: #ef4444; border-top: 1px solid #ef444433; }
+    .card-p5 { border-left-color: #eab308; border-top: 1px solid #eab30833; }
+    .card-p7 { border-left-color: #f97316; border-top: 1px solid #f9731633; }
+
+    .card-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 12px; }
+    .p-tag { font-size: 12px; font-weight: bold; padding: 4px 10px; border-radius: 4px; text-transform: uppercase; }
+    .p1-tag { background: #ef444422; color: #f87171; border: 1px solid #ef4444; }
+    .p5-tag { background: #eab30822; color: #facc15; border: 1px solid #eab308; }
+    .p7-tag { background: #f9731622; color: #fb923c; border: 1px solid #f97316; }
+
+    .rule-card h3 { font-size: 17px; color: #f8fafc; margin-bottom: 12px; }
+
+    .step-box { background: #0f172a; border-radius: 8px; padding: 10px 14px; margin-bottom: 10px; border: 1px solid #334155; }
+    .step-label { font-size: 11px; text-transform: uppercase; font-weight: bold; color: #94a3b8; display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+    .step-content { font-size: 13px; color: #e2e8f0; line-height: 1.4; }
+    .step-content strong { color: #38bdf8; }
+
+    .operator-action { background: #1e3a5f; border-left: 4px solid #38bdf8; border-radius: 6px; padding: 10px 12px; margin-top: 10px; }
+    .operator-action .action-title { font-size: 11px; font-weight: bold; color: #38bdf8; text-transform: uppercase; }
+    .operator-action .action-text { font-size: 13px; color: #ffffff; font-weight: 600; margin-top: 2px; }
+
+    /* Hysteresis Visual Box */
+    .hysteresis-box { background: #1e293b; border: 1px dashed #64748b; border-radius: 12px; padding: 18px 24px; margin-top: 24px; display: flex; align-items: center; gap: 24px; }
+    .hyst-icon { font-size: 38px; }
+    .hyst-info h4 { font-size: 15px; color: #facc15; margin-bottom: 4px; }
+    .hyst-info p { font-size: 13px; color: #cbd5e1; line-height: 1.5; }
+
+    /* Print styling */
+    @media print {
+      body { background: #fff; color: #000; padding: 0; }
+      .header, .buffer-box, .rule-card, .hysteresis-box { background: #fff !important; color: #000 !important; border: 1px solid #999 !important; box-shadow: none !important; }
+      .step-box { background: #f1f5f9 !important; color: #000 !important; }
+      .operator-action { background: #e2e8f0 !important; color: #000 !important; }
+      .rule-card h3, .step-content, .operator-action .action-text { color: #000 !important; }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="container">
+    
+    <!-- HEADER -->
+    <div class="header">
+      <div class="header-title">
+        <h1>Guia Rápido: Como Funcionam as Regras do Segue</h1>
+        <p>Lição Ponto a Ponto (LPP) para Operadores e Técnicos de Linha</p>
+      </div>
+      <div class="badge-lpp">
+        <a href="SIMULADOR_INTERATIVO_REGRAS_SEGUE.html" style="color: #000; text-decoration: none;">🎮 ABRIR SIMULADOR<br>COM BOTÕES</a>
+      </div>
+    </div>
+
+    <!-- VIDEO / GIF ANIMATION BANNER -->
+    <div style="background: #0f172a; border: 2px solid #38bdf8; border-radius: 12px; padding: 12px; margin-bottom: 24px; text-align: center; box-shadow: 0 8px 20px rgba(0,0,0,0.5);">
+      <h3 style="font-size: 15px; color: #38bdf8; margin-bottom: 8px; text-transform: uppercase;">🎬 Simulação Animada das Regras e Fluxo de Garrafas</h3>
+      <img src="animacao_regras_segue_dinamica.gif" alt="Animação Dinâmica das Regras do Segue" style="width: 100%; max-height: 520px; object-fit: contain; border-radius: 8px;">
+      <p style="font-size: 12px; color: #94a3b8; margin-top: 6px;">Mostra as transições de Prioridade 0 (Nominal), Prioridade 5 (Falta Entrada), Prioridade 7 (Acúmulo Saída) e Prioridade 1 (Cascata).</p>
+    </div>
+
+    <!-- O QUE É O BUFFER -->
+    <div class="section-title">
+      <span>📦</span> 1. O que é o Buffer (Pulmão da Esteira)?
+    </div>
+
+    <div class="buffer-box">
+      <p style="font-size: 14px; color: #cbd5e1; margin-bottom: 12px;">
+        O <strong>Buffer</strong> é a esteira que serve de amortecedor entre as máquinas. Sensores ópticos medem o nível de preenchimento de <strong>0% a 100%</strong>:
+      </p>
+
+      <div class="belt-diagram">
+        <div class="machine-node">
+          DESPALETIZADORA<br><small style="font-size:11px; font-weight:normal;">(DSP)</small>
+        </div>
+
+        <div class="buffer-track">
+          <div class="buffer-label">Buffer de Entrada (dsp_to_lle)</div>
+          <div class="buffer-meter">
+            <div class="meter-danger-low" title="Falta de garrafas (< 26%)"></div>
+            <div class="meter-normal" title="Operação Estável (26% a 80%)"></div>
+          </div>
+          <div class="meter-legend">
+            <span style="color:#ef4444;">&lt; 26% (Falta)</span>
+            <span style="color:#22c55e;">26% - 80% (Normal)</span>
+          </div>
+        </div>
+
+        <div class="machine-node ench">
+          ENCHEDORA<br><small style="font-size:11px; font-weight:normal; color:#93c5fd;">(Coração da Linha)</small>
+        </div>
+
+        <div class="buffer-track">
+          <div class="buffer-label">Buffer de Saída (lle_to_pz)</div>
+          <div class="buffer-meter">
+            <div class="meter-normal" style="width: 82%;" title="Operação Estável (< 82%)"></div>
+            <div class="meter-danger-high" style="width: 18%;" title="Acúmulo de garrafas (> 82%)"></div>
+          </div>
+          <div class="meter-legend">
+            <span style="color:#22c55e;">&lt; 82% (Normal)</span>
+            <span style="color:#f97316;">&gt; 82% (Acúmulo)</span>
+          </div>
+        </div>
+
+        <div class="machine-node pz">
+          PASTEURIZADOR<br><small style="font-size:11px; font-weight:normal;">(PZ)</small>
+        </div>
+      </div>
+    </div>
+
+    <!-- AS 3 REGRAS PRINCIPAIS -->
+    <div class="section-title">
+      <span>🚦</span> 2. As Regras de Ouro: O que a máquina faz e o que você deve fazer
+    </div>
+
+    <div class="cards-grid">
+      
+      <!-- CARD P1 -->
+      <div class="rule-card card-p1">
+        <div>
+          <div class="card-header">
+            <span class="p-tag p1-tag">Prioridade 1 (Máxima)</span>
+            <span style="font-size: 20px;">⚡</span>
+          </div>
+          <h3>Partida do Pasteurizador (Cascata)</h3>
+          
+          <div class="step-box">
+            <div class="step-label"><span>👀</span> O que aconteceu na esteira?</div>
+            <div class="step-content">
+              O Pasteurizador começou a rodar (<strong>PZ &gt; 30.000 CPH</strong>), mas a enchedora está travada e tem garrafas esperando na saída (<strong>&gt;= 70%</strong>).
+            </div>
+          </div>
+
+          <div class="step-box">
+            <div class="step-label"><span>⚙️</span> O que o Segue faz?</div>
+            <div class="step-content">
+              Destrava a esteira imediatamente para mandar garrafas e proteger o pasteurizador. <strong>Dura no máximo 30 segundos</strong>.
+            </div>
+          </div>
+        </div>
+
+        <div class="operator-action">
+          <div class="action-title">🛠️ Ação do Operador:</div>
+          <div class="action-text">Não mexer! É uma sincronização automática entre as máquinas.</div>
+        </div>
+      </div>
+
+      <!-- CARD P5 -->
+      <div class="rule-card card-p5">
+        <div>
+          <div class="card-header">
+            <span class="p-tag p5-tag">Prioridade 5</span>
+            <span style="font-size: 20px;">📉</span>
+          </div>
+          <h3>Falta na Entrada (Falta DSP-LLE)</h3>
+          
+          <div class="step-box">
+            <div class="step-label"><span>👀</span> O que aconteceu na esteira?</div>
+            <div class="step-content">
+              A Despaletizadora atrasou ou parou. O buffer de entrada caiu para <strong>menos de 26%</strong>. A enchedora vai secar.
+            </div>
+          </div>
+
+          <div class="step-box">
+            <div class="step-label"><span>⚙️</span> O que o Segue faz?</div>
+            <div class="step-content">
+              Reduz a velocidade da Enchedora suavemente para <strong>95%</strong> para economizar garrafas e <strong>evitar que ela pare no seco</strong>.
+            </div>
+          </div>
+        </div>
+
+        <div class="operator-action" style="border-left-color: #eab308; background: #3b3208;">
+          <div class="action-title" style="color: #facc15;">🛠️ Ação do Operador:</div>
+          <div class="action-text">Correr na Despaletizadora (DSP)! Trocar pallet ou destravar esteira rápido.</div>
+        </div>
+      </div>
+
+      <!-- CARD P7 -->
+      <div class="rule-card card-p7">
+        <div>
+          <div class="card-header">
+            <span class="p-tag p7-tag">Prioridade 7</span>
+            <span style="font-size: 20px;">📈</span>
+          </div>
+          <h3>Acúmulo na Saída (Acúmulo LLE-PZ)</h3>
+          
+          <div class="step-box">
+            <div class="step-label"><span>👀</span> O que aconteceu na esteira?</div>
+            <div class="step-content">
+              O Pasteurizador reduziu ou empacou. A esteira de saída da enchedora lotou (<strong>acima de 82%</strong>).
+            </div>
+          </div>
+
+          <div class="step-box">
+            <div class="step-label"><span>⚙️</span> O que o Segue faz?</div>
+            <div class="step-content">
+              Reduz a velocidade da Enchedora suavemente para <strong>95%</strong> para aliviar a pressão nas esteiras, não bater garrafas, não tombar produto e não estourar o sensor de 100%.
+            </div>
+          </div>
+        </div>
+
+        <div class="operator-action" style="border-left-color: #f97316; background: #3c1e0a;">
+          <div class="action-title" style="color: #fb923c;">🛠️ Ação do Operador:</div>
+          <div class="action-text">Olhar a entrada do Pasteurizador (PZ)! Desobstruir esteiras e dar vazão.</div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- O MISTÉRIO DOS 6% (HISTERESE) -->
+    <div class="hysteresis-box">
+      <div class="hyst-icon">💡</div>
+      <div class="hyst-info">
+        <h4>Por que a enchedora não acelera imediatamente quando o nível muda 1%?</h4>
+        <p>
+          Isso se chama <strong>Histerese (Margem de Estabilidade)</strong>. Se a enchedora reduz em <strong>26%</strong>, ela só volta a acelerar quando o nível subir com folga acima de <strong>32%</strong> (6% a mais). 
+          Sem essa margem, a enchedora ficaria acelerando e freiando feito louca a cada segundo, estressando motores e quebrando garrafas!
+        </p>
+      </div>
+    </div>
+
+  </div>
+
+</body>
+</html>

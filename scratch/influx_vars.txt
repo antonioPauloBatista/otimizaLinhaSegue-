@@ -1,0 +1,2970 @@
+InfluxDB 7.4
+
+Last updated by | Alice Costa De Oliveira | 11 de set. de 2025 at 16:08 BRT
+
+Version: 20250707
+
+Measurement = 'OPC UA'
+Type
+
+Field
+
+Tag
+
+Type
+
+Function
+
+Description
+
+Field
+
+state
+
+-
+
+Integer
+
+OPC-UA Connection
+
+Connection status with the OPC-UA server: 1 = connected and 0 = disconnected
+
+Field
+
+total_time_opc_ua_disconected
+
+-
+
+Integer
+
+Metrics
+
+Total time that the connection to the OPC UA server failed
+
+Tag
+
+accumulation_buffer_frequency
+
+date
+
+Date
+
+Metrics
+
+Date to which the pre-processed data belongs
+
+Measurement = Line name
+
+Comments
+
+Type
+
+Field
+
+Tag
+
+Type
+
+Function
+
+Description
+
+Comments
+
+Applicable for all fillers
+
+True = speed setpoint OPC-UA tag is being written
+// False = speed setpoint OPC-UA tag is not being
+written but all evaluations still take place
+
+Field
+
+modulation_status (1)
+
+-
+
+Boolean
+
+Machine
+
+If Segue is modulating the machine by
+sending a speed setpoint at each logic scan
+cycle
+
+Field
+
+line_is_enabled
+
+-
+
+Boolean
+
+Line
+
+If modulation for the line is enabled
+
+Field
+
+line_is_simulated
+
+-
+
+Boolean
+
+Line
+
+If line is in simulation mode
+
+Field
+
+line_name
+
+-
+
+String
+
+Line
+
+Line name
+
+Field
+
+recipe_enabled
+
+-
+
+Boolean
+
+Line Setup
+
+If recipe is enabled for the line
+
+Field
+
+starved_pasteurizer_control
+
+-
+
+Boolean
+
+Line Setup
+
+If condition block for preventing pasteurizer
+starvation is available for the line
+
+Should only be used in lines where the bottleneck
+machine is the pasteurizer and not the filler
+
+Field
+
+recipe_code
+
+-
+
+String
+
+Recipe
+
+Active recipe code being used by the
+modulation
+
+Recipe code refers to the value read from the recipe
+OPC-UA tag
+
+Tag
+
+recipe_code
+
+recipe_name
+
+String
+
+User
+configuration
+
+Recipe name
+
+Field
+
+accumulation_percentage
+
+-
+
+Float
+
+Buffer
+Calculation
+
+Accumulation buffer percentage value
+
+Applicable for all buffers
+
+Tag
+
+accumulation_percentage
+
+accumulation_table_present
+
+Boolean
+
+User
+configuration
+
+If the accumulation estimate comes from an
+OPC-UA tag (True = Calculated option in
+config) or it is calculated from the conveyor
+accumulation stop sensor OPC-UA tags
+(False = Sensors option in config)
+
+Tag
+
+accumulation_percentage
+
+buffer_name_generic
+
+String
+
+Generic
+configuration
+
+Accumulation buffer name - generic
+
+Internal name
+
+Tag
+
+accumulation_percentage
+
+buffer_name_local
+
+String
+
+User
+configuration
+
+Accumulation buffer name - local
+
+User-defined name
+
+Tag
+
+accumulation_percentage
+
+is_enabled
+
+Boolean
+
+User
+configuration
+
+If buffer is enabled
+
+Field
+
+sensor_output
+
+-
+
+Boolean
+
+OPC-UA Input
+
+Sensor output read from OPC-UA tag
+
+Applicable for buffers with
+accumulation_table_present == False (Sensors)
+
+Tag
+
+sensor_output
+
+buffer_name_generic
+
+String
+
+Generic
+configuration
+
+Accumulation buffer name - generic
+
+Internal name
+
+Type
+
+Field
+
+Tag
+
+Type
+
+Function
+
+Description
+
+Comments
+
+Tag
+
+sensor_output
+
+buffer_name_local
+
+String
+
+User
+configuration
+
+Accumulation buffer name - local
+
+User-defined name
+
+Tag
+
+sensor_output
+
+is_enabled
+
+Boolean
+
+User
+configuration
+
+If sensor is enabled
+
+Tag
+
+sensor_output
+
+percentage
+
+Float
+
+Calculation
+
+Percentage of buffer accumulation that the
+sensor represents
+Regarding the type of sensor output,
+whether it is normally open (NO=True) or
+normally closed (NC=False)
+
+Tag
+
+sensor_output
+
+contact_signal
+
+Boolean
+
+User
+configuration
+
+Tag
+
+sensor_output
+
+sensor_number
+
+Integer
+
+Calculated
+
+Indicates the sensor order, first sensor = 1
+
+Field
+
+actual_control_block
+
+-
+
+String
+
+Control Block
+
+Currently active condition block name or
+Nominal Speed (when no condition block is
+active)
+
+Tag
+
+actual_control_block
+
+control_type
+
+String
+
+Generic
+configuration
+
+Control type: underspeed or overspeed
+
+Tag
+
+actual_control_block
+
+machine_name_generic
+
+String
+
+Generic
+configuration
+
+Machine that is being controlled by this
+control_condition - generic name
+
+Tag
+
+actual_control_block
+
+machine_name_local
+
+String
+
+User
+configuration
+
+Machine that is being controlled by this
+control_condition - local name
+
+Tag
+
+actual_control_block
+
+setpoint
+
+Float
+
+Generic
+configuration
+
+Modulation output, setpoint to be applied in
+the Filler, in percentage
+
+Tag
+
+actual_control_block
+
+priority
+
+Integer
+
+User
+configuration
+
+Priority of the control_block (1 - 7)
+
+Tag
+
+actual_control_block
+
+decision_time
+
+String
+
+Calculated
+
+Datetime that informs when the current
+modulation decision was made
+Each Control Block (= Condition Block) is formed by
+a group of control conditions that trigger the block,
+stop the block or regulate the behaviour of the
+block. Applicable for all fillers
+
+Control Block is another name for Condition Block.
+Applicable for all fillers
+
+Field
+
+control_condition_result
+
+-
+
+String
+
+Control Block
+
+Result of the evaluation of each
+control_condition: True, False or Unknown
+(means errors in the condition inputs)
+
+Tag
+
+control_condition_result
+
+machine_name_generic
+
+String
+
+Generic
+configuration
+
+Machine that is being controlled by this
+control_condition - generic name
+
+Internal name
+
+Tag
+
+control_condition_result
+
+machine_name_local
+
+String
+
+User
+configuration
+
+Machine that is being controlled by this
+control_condition - local name
+
+User-defined name
+
+Type
+
+Field
+
+Tag
+
+Type
+
+Function
+
+Description
+
+Tag
+
+control_condition_result
+
+control_block
+
+String
+
+User
+configuration
+
+Name of the control_block that the
+control_condition belongs to
+
+Tag
+
+control_condition_result
+
+control_condition
+
+String
+
+Generic
+configuration
+
+Name of the control_condition as it also
+appears in Control Blocks page
+
+Tag
+
+control_condition_result
+
+condition_type
+
+String
+
+Generic
+configuration
+
+Type of condition (machine state,
+accumulation buffer, infeed rejection)
+
+String
+
+Generic
+configuration
+
+If the condition belongs to the Start
+Modulation group (start) or to the Stop
+Modulation group (stop)
+
+Tag
+
+control_condition_result
+
+function_type
+
+Comments
+
+Enabled means that it will be taken into account in
+the modulation. If disabled it will still be evaluated
+but won't be used to choose the modulation
+decision
+
+Tag
+
+control_condition_result
+
+is_enabled
+
+Boolean
+
+User
+configuration
+
+If control_condition is enabled
+
+Tag
+
+control_condition_result
+
+operator
+
+String
+
+Generic
+configuration
+
+"The operator used in the evaluation for this
+control_condition: ""<"" or ""="" or "">"""
+
+Tag
+
+control_condition_result
+
+threshold_value
+
+Float
+
+User
+configuration
+
+Percentage value to be compared with
+inputs
+
+Applicable for condition_type = accumulation
+buffer and infeed rejection
+
+Tag
+
+control_condition_result
+
+condition_machines
+
+String
+
+User
+configuration
+
+List with machine names that are associated
+with the condition
+
+Applicable only for condition_type = 1 (machine
+state)
+
+Tag
+
+control_condition_result
+
+desired_states
+
+String
+
+User
+configuration
+
+List with desired state that are associated
+with the condition
+
+Applicable only for condition_type = 1 (machine
+state)
+
+Tag
+
+control_condition_result
+
+evaluation_interval_time
+
+Integer
+
+User
+configuration
+
+This is the time setting that will be used to
+read the number of rejected units
+
+Applicable only for condition_type = 6 (infeed
+rejection) and priority = 1
+
+Applicable for all fillers
+
+Field
+
+control_block_result
+
+-
+
+String
+
+Control Block
+
+Result of the evaluation of each
+control_block: True, False or Unknown
+(means errors in the condition inputs)
+
+Tag
+
+control_block_result
+
+machine_name_generic
+
+String
+
+Generic
+configuration
+
+Machine that is being controlled by this
+control_condition - generic name
+
+Internal name
+
+Tag
+
+control_block_result
+
+machine_name_local
+
+String
+
+User
+configuration
+
+Machine that is being controlled by this
+control_condition - local name
+
+User-defined name
+
+Tag
+
+control_block_result
+
+control_block
+
+String
+
+User
+configuration
+
+Name of the control_block as it is
+configured
+
+Tag
+
+control_block_result
+
+is_enabled
+
+Boolean
+
+User
+configuration
+
+If control_block is enabled
+
+Enabled means that it will be taken into account in
+the modulation. If disabled it will still be evaluated
+
+Type
+
+Field
+
+Tag
+
+Type
+
+Function
+
+Description
+
+Comments
+but won't be used to choose the modulation
+decision
+
+Tag
+
+Tag
+
+Tag
+
+control_block_result
+
+control_block_result
+
+control_block_result
+
+priority
+
+state
+
+delay_timer_start
+
+Integer
+
+String
+
+Integer
+
+Generic
+configuration
+
+Priority of the control_block
+
+Calculated
+
+Current state of the control_block
+
+User
+configuration
+
+Minimum time that the control block start
+modulation block must remain evaluated as
+true to be considered as a start modulation
+response in the decision making stage of
+the logic scan cycle
+
+It can acquire these values: remain non-modulating
+(initial state), waiting on delay_timer_start, start
+modulation trigger, remain modulating, waiting on
+delay_timer_stop, end modulation trigger, end
+modulation - forced
+
+Tag
+
+control_block_result
+
+delay_timer_stop
+
+Integer
+
+User
+configuration
+
+Minimum time that the control block stop
+modulation block must remain evaluated as
+true to be considered as a stop modulation
+response in the decision making stage of
+the logic scan cycle
+
+Tag
+
+control_block_result
+
+speed_setpoint
+
+Float
+
+User
+configuration
+
+Speed setpoint that will be used when
+control block is active
+
+Tag
+
+control_block_result
+
+control_type
+
+String
+
+Generic
+configuration
+
+Control type: underspeed or overspeed
+
+Field
+
+heartbeat_enabled
+
+-
+
+Boolean
+
+Modulation
+Setting
+
+If machine heartbeat is enabled
+
+Applicable for all machines
+
+Tag
+
+heartbeat_enabled
+
+machine_name_generic
+
+String
+
+Generic
+configuration
+
+Machine generic name
+
+Internal name
+
+Tag
+
+heartbeat_enabled
+
+machine_name_local
+
+String
+
+User
+configuration
+
+Machine local name
+
+User-defined name
+
+Field
+
+infeed_rejection
+
+-
+
+Float
+
+OPC-UA Input
+
+Machine infeed rejection percentage read
+from OPC-UA tag
+
+Applicable for all fillers
+
+Tag
+
+infeed_rejection
+
+machine_name_generic
+
+String
+
+Generic
+configuration
+
+Machine generic name
+
+Internal name
+
+Tag
+
+infeed_rejection
+
+machine_name_local
+
+String
+
+User
+configuration
+
+Machine local name
+
+User-defined name
+
+Type
+
+Field
+
+Tag
+
+Type
+
+Function
+
+Description
+
+Comments
+
+Field
+
+is_enabled
+
+-
+
+Boolean
+
+Modulation
+Setting
+
+If machine is enabled in the line layout
+
+Applicable for all machines
+
+Tag
+
+is_enabled
+
+machine_name_generic
+
+String
+
+Generic
+configuration
+
+Machine generic name
+
+Internal name
+
+Tag
+
+is_enabled
+
+machine_name_local
+
+String
+
+User
+configuration
+
+Machine local name
+
+User-defined name
+
+Field
+
+speed_actual_cph
+
+-
+
+Integer
+
+OPC-UA Input
+
+Filler speed feedback OPC-UA tag reading in
+Containers per Hour (cph)
+
+Applicable for all machines
+
+Tag
+
+speed_actual_cph
+
+machine_name_generic
+
+String
+
+Generic
+configuration
+
+Machine generic name
+
+Internal name
+
+Tag
+
+speed_actual_cph
+
+machine_name_local
+
+String
+
+User
+configuration
+
+Machine local name
+
+User-defined name
+
+Applicable for all machines
+
+Field
+
+speed_actual_cpm
+
+-
+
+Integer
+
+OPC-UA Input
+
+Filler speed feedback OPC-UA tag reading in
+Containers per Minute (cpm). Calculated
+value from speed_actual_cph
+
+Tag
+
+speed_actual_cpm
+
+machine_name_generic
+
+String
+
+Generic
+configuration
+
+Machine generic name
+
+Internal name
+
+Tag
+
+speed_actual_cpm
+
+machine_name_local
+
+String
+
+User
+configuration
+
+Machine local name
+
+User-defined name
+
+Field
+
+state
+
+-
+
+Integer
+
+OPC-UA Input
+
+Machine state value in our simplified
+convention (1, 8, 16 or 128)
+
+Applicable for all machines
+
+Tag
+
+state
+
+state_name
+
+String
+
+OPC-UA Input
+
+Machine state name (stopped, starved,
+blocked or running)
+
+1 = Stopped, 8 = Starved, 16 = Blocked, 128 =
+Running
+
+Tag
+
+state
+
+machine_name_generic
+
+String
+
+Generic
+configuration
+
+Machine generic name
+
+Internal name
+
+Tag
+
+state
+
+machine_name_local
+
+String
+
+User
+configuration
+
+Machine local name
+
+User-defined name
+
+Field
+
+stoppages
+
+-
+
+String
+
+Performance
+
+Stoppage type: micro (< 5 min), short (5-10
+min) and macro (> 10 min)
+
+Applicable for all machines
+
+Tag
+
+stoppages
+
+machine_name_generic
+
+String
+
+Generic
+configuration
+
+Machine generic name
+
+Internal name
+
+Tag
+
+stoppages
+
+machine_name_local
+
+String
+
+User
+configuration
+
+Machine local name
+
+User-defined name
+
+Type
+
+Field
+
+Tag
+
+Type
+
+Function
+
+Description
+
+Tag
+
+stoppages
+
+duration_secs
+
+Integer
+
+Calculated
+
+Stop duration in seconds
+
+Tag
+
+stoppages
+
+start_datetime
+
+datetime
+
+Calculated
+
+Timestamp of when the stop started
+
+Tag
+
+stoppages
+
+stop_datetime
+
+datetime
+
+Calculated
+
+Timestamp of when the stop ended
+
+Tag
+
+stoppages
+
+state
+
+Integer
+
+OPC-UA Input
+
+Machine state value in our simplified
+convention (1, 8 or 16)
+
+Comments
+
+Tag
+
+stoppages
+
+state_name
+
+String
+
+OPC-UA Input
+
+Machine state name (stopped, starved or
+blocked)
+
+If state alternates between
+starved/blocked/stopped, it will still consider all
+within same stoppage and first state of the group
+will be used. If state switches to running for < 2
+seconds, Segue logic scan will not see it and extend
+the current stoppage
+
+Field
+
+status
+
+-
+
+Number
+
+OPC-UA client
+
+If the OPC UA connection is done without
+issues
+
+Applicable for the OPC UA Client
+
+Field
+
+communication_lost
+
+-
+
+Boolean
+
+Infrastructure
+
+Flag to indicate if the heartbeat
+communication was lost
+
+Applicable for all machines
+
+Tag
+
+communication_lost
+
+machine_name_generic
+
+String
+
+Generic
+configuration
+
+Machine generic name
+
+Internal name
+
+Tag
+
+communication_lost
+
+machine_name_local
+
+String
+
+User
+configuration
+
+Machine local name
+
+User-defined name
+
+Tag
+
+communication_lost
+
+heartbeat_read
+
+Boolean
+
+OPC-UA Input
+
+Heartbeat value read from OPC-UA tag
+
+It should always be False if communication is
+healthy
+
+Tag
+
+communication_lost
+
+heartbeat_written
+
+Boolean
+
+Calculated
+
+Heartbeat value written from OPC-UA tag
+
+It should always be True if communication is healthy
+
+Value used to calculate Metrics page values
+
+Field
+
+tte_intervals
+
+-
+
+Integer
+
+Metrics
+
+Intervals that will be excluded from the total
+time. The intervals were filtered according to
+the values of Micro Stop Duration and
+Exclusion Time
+
+Tag
+
+tte_intervals
+
+date
+
+Date
+
+Metrics
+
+Date to which the pre-processed data
+belongs
+
+Tag
+
+tte_intervals
+
+machine_name_generic
+
+String
+
+Metrics
+
+Machine on which the pre-processed data
+belongs
+
+Metrics
+
+Maximum duration of micro stops (in
+seconds). Stops with durations greater than
+this value are removed from the metrics
+calculation (filtered in tte_intervals)
+
+Tag
+
+tte_intervals
+
+stop_duration
+
+Integer
+
+Type
+
+Field
+
+Tag
+
+Type
+
+Function
+
+Description
+
+Tag
+
+tte_intervals
+
+time_to_exclude
+
+Integer
+
+Metrics
+
+Time, in seconds, that is added to the end of
+the stop to define the tte_intervals.
+tte_interval = macro stop duration + time to
+exclude
+
+Tag
+
+tte_intervals
+
+start_datetime
+
+datetime
+
+Metrics
+
+Start of exclusion interval for calculating
+metrics
+
+Tag
+
+tte_intervals
+
+stop_datetime
+
+datetime
+
+Metrics
+
+End of the exclusion interval for calculating
+metrics
+
+Field
+
+tta_value
+
+-
+
+Integer
+
+Metrics
+
+Total time adjusted = Total time tte_intervals
+
+Tag
+
+tta_value
+
+date
+
+Date
+
+Metrics
+
+Date to which the pre-processed data
+belongs
+
+Tag
+
+tta_value
+
+machine_name_generic
+
+String
+
+Metrics
+
+Machine on which the pre-processed data
+belongs
+
+Metrics
+
+Maximum duration of micro stops (in
+seconds). Stops with durations greater than
+this value are removed from the metrics
+calculation (filtered in tte_intervals)
+
+Tag
+
+tta_value
+
+stop_duration
+
+Integer
+
+Tag
+
+tta_value
+
+time_to_exclude
+
+Integer
+
+Metrics
+
+Time, in seconds, that is added to the end of
+the stop to define the tte_intervals.
+tte_interval = macro stop duration + time to
+exclude
+
+Field
+
+total_time_in_microstops
+
+-
+
+Integer
+
+Metrics
+
+Total time of all microstops
+
+Tag
+
+total_time_in_microstops
+
+date
+
+Date
+
+Metrics
+
+Date to which the pre-processed data
+belongs
+
+Tag
+
+total_time_in_microstops
+
+machine_name_generic
+
+String
+
+Metrics
+
+Machine on which the pre-processed data
+belongs
+
+Metrics
+
+Maximum duration of micro stops (in
+seconds). Stops with durations greater than
+this value are removed from the metrics
+calculation (filtered in tte_intervals)
+
+Metrics
+
+Time, in seconds, that is added to the end of
+the stop to define the tte_intervals.
+tte_interval = macro stop duration + time to
+exclude
+
+Tag
+
+Tag
+
+total_time_in_microstops
+
+total_time_in_microstops
+
+stop_duration
+
+time_to_exclude
+
+Integer
+
+Integer
+
+Comments
+
+Only considers intervals that are not listed in
+tte_intervals.
+
+Type
+
+Field
+
+Tag
+
+Type
+
+Function
+
+Description
+
+Tag
+
+total_time_in_microstops
+
+state
+
+String
+
+Metrics
+
+State in which the microstop occurred. It can
+be: 'Starved', 'Blocked' or 'Starved and
+Blocked'
+
+Field
+
+microstops_counter
+
+-
+
+Integer
+
+Metrics
+
+Count of micro stops
+
+Tag
+
+microstops_counter
+
+date
+
+Date
+
+Metrics
+
+Date to which the pre-processed data
+belongs
+
+Tag
+
+microstops_counter
+
+machine_name_generic
+
+String
+
+Metrics
+
+Machine on which the pre-processed data
+belongs
+
+Metrics
+
+Maximum duration of micro stops (in
+seconds). Stops with durations greater than
+this value are removed from the metrics
+calculation (filtered in tte_intervals)
+
+Metrics
+
+Time, in seconds, that is added to the end of
+the stop to define the tte_intervals.
+tte_interval = macro stop duration + time to
+exclude
+
+Metrics
+
+State in which the microstop occurred. It can
+be: 'Starved', 'Blocked' or 'Starved and
+Blocked'
+
+Tag
+
+Tag
+
+Tag
+
+microstops_counter
+
+microstops_counter
+
+microstops_counter
+
+stop_duration
+
+time_to_exclude
+
+state
+
+Integer
+
+Integer
+
+String
+
+Field
+
+microstops_frequency
+
+-
+
+Integer
+
+Metrics
+
+Number of micro stops that last within a
+time interval. Intervals are always multiples
+of 30 seconds. Data for creating a histogram
+
+Tag
+
+microstops_frequency
+
+date
+
+Date
+
+Metrics
+
+Date to which the pre-processed data
+belongs
+
+Tag
+
+microstops_frequency
+
+machine_name_generic
+
+String
+
+Metrics
+
+Machine on which the pre-processed data
+belongs
+
+Metrics
+
+Maximum duration of micro stops (in
+seconds). Stops with durations greater than
+this value are removed from the metrics
+calculation (filtered in tte_intervals)
+
+Metrics
+
+Time, in seconds, that is added to the end of
+the stop to define the tte_intervals.
+tte_interval = macro stop duration + time to
+exclude
+
+Tag
+
+Tag
+
+microstops_frequency
+
+microstops_frequency
+
+stop_duration
+
+time_to_exclude
+
+Integer
+
+Integer
+
+Comments
+
+Only considers intervals that are not listed in
+tte_intervals.
+
+Only considers intervals that are not listed in
+tte_intervals. Intervals: [(0, 30), (30, 60), ...,
+(stop_duration - 30, stop_duration)]
+
+Type
+
+Field
+
+Tag
+
+Type
+
+Function
+
+Description
+
+Tag
+
+microstops_frequency
+
+state
+
+String
+
+Metrics
+
+State in which the microstop occurred. It can
+be: 'Starved', 'Blocked' or 'Starved and
+Blocked'
+
+Tag
+
+microstops_frequency
+
+bin_index
+
+Integer
+
+Metrics
+
+Index of the range that the data is part of.
+Start = bin_index * 30s, stop = (bin_index +
+1) * 30s
+
+Field
+
+total_time_in_running
+
+-
+
+Integer
+
+Metrics
+
+Total time that the machine was in the
+Running state
+
+Tag
+
+total_time_in_running
+
+date
+
+Date
+
+Metrics
+
+Date to which the pre-processed data
+belongs
+
+Tag
+
+total_time_in_running
+
+machine_name_generic
+
+String
+
+Metrics
+
+Machine on which the pre-processed data
+belongs
+
+Metrics
+
+Maximum duration of micro stops (in
+seconds). Stops with durations greater than
+this value are removed from the metrics
+calculation (filtered in tte_intervals)
+
+Tag
+
+total_time_in_running
+
+stop_duration
+
+Integer
+
+Tag
+
+total_time_in_running
+
+time_to_exclude
+
+Integer
+
+Metrics
+
+Time, in seconds, that is added to the end of
+the stop to define the tte_intervals.
+tte_interval = macro stop duration + time to
+exclude
+
+Field
+
+average_actual_speed
+
+-
+
+Float
+
+Metrics
+
+Average speed of the machine during the
+time it was in the Running state
+
+Tag
+
+average_actual_speed
+
+date
+
+Date
+
+Metrics
+
+Date to which the pre-processed data
+belongs
+
+Tag
+
+average_actual_speed
+
+machine_name_generic
+
+String
+
+Metrics
+
+Machine on which the pre-processed data
+belongs
+
+Metrics
+
+Maximum duration of micro stops (in
+seconds). Stops with durations greater than
+this value are removed from the metrics
+calculation (filtered in tte_intervals)
+
+Tag
+
+average_actual_speed
+
+stop_duration
+
+Integer
+
+Tag
+
+average_actual_speed
+
+time_to_exclude
+
+Integer
+
+Metrics
+
+Time, in seconds, that is added to the end of
+the stop to define the tte_intervals.
+tte_interval = macro stop duration + time to
+exclude
+
+Tag
+
+average_actual_speed
+
+sum_actual_speed
+
+Float
+
+Metrics
+
+Sum of the machine's current speed during
+the time it was in the Running state
+
+Comments
+
+Only considers intervals that are not listed in
+tte_intervals.
+
+Only considers intervals that are not listed in
+tte_intervals.
+
+Type
+
+Field
+
+Tag
+
+Type
+
+Function
+
+Description
+
+Tag
+
+average_actual_speed
+
+counter
+
+Integer
+
+Metrics
+
+Count of how many current speed values
+were added to calculate the speed average
+
+Field
+
+total_time_in_underspeed
+
+-
+
+Integer
+
+Metrics
+
+Total time that the Segue decision was
+underspeed
+
+Tag
+
+total_time_in_underspeed
+
+date
+
+Date
+
+Metrics
+
+Date to which the pre-processed data
+belongs
+
+Tag
+
+total_time_in_underspeed
+
+machine_name_generic
+
+String
+
+Metrics
+
+Machine on which the pre-processed data
+belongs
+
+Metrics
+
+Maximum duration of micro stops (in
+seconds). Stops with durations greater than
+this value are removed from the metrics
+calculation (filtered in tte_intervals)
+
+Tag
+
+total_time_in_underspeed
+
+stop_duration
+
+Integer
+
+Tag
+
+total_time_in_underspeed
+
+time_to_exclude
+
+Integer
+
+Metrics
+
+Time, in seconds, that is added to the end of
+the stop to define the tte_intervals.
+tte_interval = macro stop duration + time to
+exclude
+
+Field
+
+total_time_in_overspeed
+
+-
+
+Integer
+
+Metrics
+
+Total time that the Segue decision was
+overspeed
+
+Tag
+
+total_time_in_overspeed
+
+date
+
+Date
+
+Metrics
+
+Date to which the pre-processed data
+belongs
+
+Tag
+
+total_time_in_overspeed
+
+machine_name_generic
+
+String
+
+Metrics
+
+Machine on which the pre-processed data
+belongs
+
+Metrics
+
+Maximum duration of micro stops (in
+seconds). Stops with durations greater than
+this value are removed from the metrics
+calculation (filtered in tte_intervals)
+
+Tag
+
+total_time_in_overspeed
+
+stop_duration
+
+Integer
+
+Tag
+
+total_time_in_overspeed
+
+time_to_exclude
+
+Integer
+
+Metrics
+
+Time, in seconds, that is added to the end of
+the stop to define the tte_intervals.
+tte_interval = macro stop duration + time to
+exclude
+
+Field
+
+total_time_in_nominal_speed
+
+-
+
+Integer
+
+Metrics
+
+Total time that the Segue decision was
+nominal speed
+
+Tag
+
+total_time_in_nominal_speed
+
+date
+
+Date
+
+Metrics
+
+Date to which the pre-processed data
+belongs
+
+Comments
+
+Only considers intervals that are not listed in
+tte_intervals.
+
+Only considers intervals that are not listed in
+tte_intervals.
+
+Only considers intervals that are not listed in
+tte_intervals.
+
+Type
+
+Field
+
+Tag
+
+Type
+
+Function
+
+Description
+
+Tag
+
+total_time_in_nominal_speed
+
+machine_name_generic
+
+String
+
+Metrics
+
+Machine on which the pre-processed data
+belongs
+
+Metrics
+
+Maximum duration of micro stops (in
+seconds). Stops with durations greater than
+this value are removed from the metrics
+calculation (filtered in tte_intervals)
+
+Metrics
+
+Time, in seconds, that is added to the end of
+the stop to define the tte_intervals.
+tte_interval = macro stop duration + time to
+exclude
+
+Tag
+
+Tag
+
+total_time_in_nominal_speed
+
+total_time_in_nominal_speed
+
+stop_duration
+
+time_to_exclude
+
+Integer
+
+Integer
+
+Field
+
+changes_into_underspeed
+
+-
+
+Integer
+
+Metrics
+
+Number of times the Segue decision for the
+machine changed to underspeed (from
+nominal speed or overspeed)
+
+Tag
+
+changes_into_underspeed
+
+date
+
+Date
+
+Metrics
+
+Date to which the pre-processed data
+belongs
+
+Tag
+
+changes_into_underspeed
+
+machine_name_generic
+
+String
+
+Metrics
+
+Machine on which the pre-processed data
+belongs
+
+Metrics
+
+Maximum duration of micro stops (in
+seconds). Stops with durations greater than
+this value are removed from the metrics
+calculation (filtered in tte_intervals)
+
+Tag
+
+changes_into_underspeed
+
+stop_duration
+
+Integer
+
+Tag
+
+changes_into_underspeed
+
+time_to_exclude
+
+Integer
+
+Metrics
+
+Time, in seconds, that is added to the end of
+the stop to define the tte_intervals.
+tte_interval = macro stop duration + time to
+exclude
+
+Field
+
+changes_into_overspeed
+
+-
+
+Integer
+
+Metrics
+
+Number of times the Segue decision for the
+machine changed to overspeed (from
+nominal speed or underspeed)
+
+Tag
+
+changes_into_overspeed
+
+date
+
+Date
+
+Metrics
+
+Date to which the pre-processed data
+belongs
+
+Tag
+
+changes_into_overspeed
+
+machine_name_generic
+
+String
+
+Metrics
+
+Machine on which the pre-processed data
+belongs
+
+Metrics
+
+Maximum duration of micro stops (in
+seconds). Stops with durations greater than
+this value are removed from the metrics
+calculation (filtered in tte_intervals)
+
+Tag
+
+changes_into_overspeed
+
+stop_duration
+
+Integer
+
+Comments
+
+Only considers intervals that are not listed in
+tte_intervals.
+
+Only considers intervals that are not listed in
+tte_intervals.
+
+Type
+
+Field
+
+Tag
+
+Type
+
+Function
+
+Description
+
+Tag
+
+changes_into_overspeed
+
+time_to_exclude
+
+Integer
+
+Metrics
+
+Time, in seconds, that is added to the end of
+the stop to define the tte_intervals.
+tte_interval = macro stop duration + time to
+exclude
+
+Field
+
+total_time_per_control_block
+
+-
+
+Integer
+
+Metrics
+
+Total time that the Segue decision was each
+of the control blocks
+
+Tag
+
+total_time_per_control_block
+
+date
+
+Date
+
+Metrics
+
+Date to which the pre-processed data
+belongs
+
+Tag
+
+total_time_per_control_block
+
+machine_name_generic
+
+String
+
+Metrics
+
+Machine on which the pre-processed data
+belongs
+
+Metrics
+
+Maximum duration of micro stops (in
+seconds). Stops with durations greater than
+this value are removed from the metrics
+calculation (filtered in tte_intervals)
+
+Tag
+
+total_time_per_control_block
+
+stop_duration
+
+Integer
+
+Tag
+
+total_time_per_control_block
+
+time_to_exclude
+
+Integer
+
+Metrics
+
+Time, in seconds, that is added to the end of
+the stop to define the tte_intervals.
+tte_interval = macro stop duration + time to
+exclude
+
+Tag
+
+total_time_per_control_block
+
+control_type
+
+String
+
+Metrics
+
+Control type: underspeed or overspeed
+
+Tag
+
+total_time_per_control_block
+
+priority
+
+Integer
+
+Metrics
+
+Priority of the control_block (1 - 7)
+
+Tag
+
+total_time_per_control_block
+
+name
+
+String
+
+Metrics
+
+Name of the control block
+
+Field
+
+total_time_in_underspeed_per_actual_speed
+
+-
+
+Float
+
+Metrics
+
+Total time that the actual speed was
+underspeed
+
+Tag
+
+total_time_in_underspeed_per_actual_speed
+
+date
+
+Date
+
+Metrics
+
+Date to which the pre-processed data
+belongs
+
+Tag
+
+total_time_in_underspeed_per_actual_speed
+
+machine_name_generic
+
+String
+
+Metrics
+
+Machine on which the pre-processed data
+belongs
+
+Metrics
+
+Maximum duration of micro stops (in
+seconds). Stops with durations greater than
+this value are removed from the metrics
+calculation (filtered in tte_intervals)
+
+Metrics
+
+Time, in seconds, that is added to the end of
+the stop to define the tte_intervals.
+tte_interval = macro stop duration + time to
+exclude
+
+Tag
+
+Tag
+
+total_time_in_underspeed_per_actual_speed
+
+total_time_in_underspeed_per_actual_speed
+
+stop_duration
+
+time_to_exclude
+
+Integer
+
+Integer
+
+Comments
+
+Only considers intervals that are not listed in
+tte_intervals.
+
+Only considers intervals that are not listed in
+tte_intervals.
+
+Type
+
+Field
+
+Tag
+
+Type
+
+Function
+
+Description
+
+Comments
+
+Field
+
+total_time_in_overspeed_per_actual_speed
+
+-
+
+Float
+
+Metrics
+
+Total time that the actual speed was
+overspeed
+
+Only considers intervals that are not listed in
+tte_intervals.
+
+Tag
+
+total_time_in_overspeed_per_actual_speed
+
+date
+
+Date
+
+Metrics
+
+Date to which the pre-processed data
+belongs
+
+Tag
+
+total_time_in_overspeed_per_actual_speed
+
+machine_name_generic
+
+String
+
+Metrics
+
+Machine on which the pre-processed data
+belongs
+
+Metrics
+
+Maximum duration of micro stops (in
+seconds). Stops with durations greater than
+this value are removed from the metrics
+calculation (filtered in tte_intervals)
+
+Tag
+
+total_time_in_overspeed_per_actual_speed
+
+stop_duration
+
+Integer
+
+Tag
+
+total_time_in_overspeed_per_actual_speed
+
+time_to_exclude
+
+Integer
+
+Metrics
+
+Time, in seconds, that is added to the end of
+the stop to define the tte_intervals.
+tte_interval = macro stop duration + time to
+exclude
+
+Field
+
+total_time_modulation_true
+
+-
+
+Integer
+
+Metrics
+
+Total time that the modulation_status flag
+was True
+
+Tag
+
+total_time_modulation_true
+
+date
+
+Date
+
+Metrics
+
+Date to which the pre-processed data
+belongs
+
+Tag
+
+total_time_modulation_true
+
+machine_name_generic
+
+String
+
+Metrics
+
+Machine on which the pre-processed data
+belongs
+
+Field
+
+speed_actual_cph_per_min
+
+-
+
+Float
+
+Metrics
+
+Actual speed values in CPH aggregated per
+minute
+
+Tag
+
+speed_actual_cph_per_min
+
+date
+
+Date
+
+Metrics
+
+Date to which the pre-processed data
+belongs
+
+Tag
+
+speed_actual_cph_per_min
+
+machine_name_generic
+
+String
+
+Metrics
+
+Machine on which the pre-processed data
+belongs
+
+Field
+
+speed_setpoint_per_min
+
+-
+
+Float
+
+Metrics
+
+Speed setpoint values in % aggregated per
+minute
+
+Tag
+
+speed_setpoint_per_min
+
+date
+
+Date
+
+Metrics
+
+Date to which the pre-processed data
+belongs
+
+Tag
+
+speed_setpoint_per_min
+
+machine_name_generic
+
+String
+
+Metrics
+
+Machine on which the pre-processed data
+belongs
+
+Field
+
+accumulation_buffer_frequency
+
+-
+
+Float
+
+Metrics
+
+Number of minutes the buffer was in a %
+range. Intervals of 20%. Data for creating a
+
+Intervals: [(0, 20), (20, 40), (40, 60), (60, 80), (80, 100)]
+
+Type
+
+Field
+
+Tag
+
+Type
+
+Function
+
+Description
+histogram
+
+Tag
+
+accumulation_buffer_frequency
+
+date
+
+Date
+
+Metrics
+
+Date to which the pre-processed data
+belongs
+
+Tag
+
+accumulation_buffer_frequency
+
+buffer_name_generic
+
+String
+
+Metrics
+
+Accumulation buffer on which the preprocessed data belongs - generic name
+
+Tag
+
+accumulation_buffer_frequency
+
+buffer_name_local
+
+String
+
+Metrics
+
+Accumulation buffer on which the preprocessed data belongs - local name
+
+Tag
+
+accumulation_buffer_frequency
+
+bin_index
+
+String
+
+Metrics
+
+Index of the range that the data is part of.
+Start = bin_index * 20%, stop = (bin_index +
+1) * 20%
+
+Field
+
+accumulation_stop_sensor
+
+Boolean
+
+OPC-UA Input
+
+Value of the blocking sensor located right
+after the bottleneck machine, in order to
+verify if it is possible to start the machine
+using cascade control block
+
+Field
+
+cascade_active
+
+Boolean
+
+OPC-UA
+Output
+
+Flag that indicates if the modulation was
+started by Cascade Control conditions
+
+Table Comments:
+(1) Modulation status value
+True means that modulation is writing speed setpoint (nominal speed, underspeed or overspeed)
+False means:
+Modulation is not writing speed setpoint OR
+Modulation is writing nominal speed (forced)
+Variables that are evaluated:
+If the line is enabled
+If the line is not in simulation mode
+If the heartbeat of one or more enabled machines loses communication (will force the writing of the nominal speed, but will NOT stop writing)
+If all filler control blocks are disabled (will force the writing of the nominal speed, but will NOT stop writing)
+If all enabled control blocks had the skip flag (non-readable conditions) set to true (will force the writing of the nominal speed, but will NOT stop writing)
+
+Considerations
+If the OPC-UA tag is not mapped or value not recognized, reporting None. So it won't show up on InfluxDB.
+Accumulation Buffer
+Saves the value used by the modulation, it can be (only one of the options below is saved):
+Read from OPC-UA (when its Calculated)
+Calculated with sensors outputs (when its Sensors)
+Simulated value (when Simulation is Enabled)
+
+Comments
+
+Accumulation Buffer Sensor
+Only saves the value read from the OPC-UA when it's used by the modulation, which is:
+Accumulation buffer set to Sensors
+NOT in Simulation Mode
+Heartbeats
+Saves value only if the heartbeat is enabled (per machine).
+In simulation mode, the tags (or columns) will not appear and the communication_lost varies according to the simulated value.
+New work item
+
+
