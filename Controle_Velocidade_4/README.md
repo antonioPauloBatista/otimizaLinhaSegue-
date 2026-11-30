@@ -79,11 +79,11 @@ Linha Padrão (4 Buffers): [DPL] ──> ( B1 ) ──> [ ECI ] ──> ( B2 ) �
   * Quando `tem_b1 = False`, o cálculo de pertinência de alerta do B1 é isolado (`w_b1_alerta = 0.0`) e retirado da média ponderada Takagi-Sugeno.
   * A proteção a montante é mantida integralmente e com precisão via **Feedforward de Velocidade da máquina de entrada** (`V_in`). Se a máquina anterior (DPL) desacelerar abaixo de 85% da nominal, a modulação protetiva atua imediatamente.
 * **Destravamento do Modo Sprint:**
-  * Sem a interferência do B1 inexistente, a enchedora atinge a sobrevelocidade máxima permitida (105% / 94.500 CPH) sempre que B2 estiver abastecido e a saída livre, gerando os ganhos reais de produção da fábrica.
+  * Sem a interferência do B1 inexistente, a enchedora atinge a sobrevelocidade máxima permitida (105% / 94.501 CPH) sempre que B2 estiver abastecido e a saída livre, gerando os ganhos reais de produção da fábrica.
 * **Otimizador CMA-ES Adaptativo (7 Parâmetros vs 9 Parâmetros Reais):**
   * **Com B1 (4 Buffers):** Otimiza 9 parâmetros reais de buffers, rampas e retomada.
   * **Sem B1 (3 Buffers):** Otimiza 7 parâmetros reais (remove `b1_lim` e `antecipacao_b1`).
-  * **Regras Mestres Soberanas:** O piso de modulação (`85%`) e o teto de sprint (`105%`) são fixados pelo `config_colunas.json` como regras mandatórias de segurança, eliminando variáveis redundantes do espaço de busca.
+  * **Regras Mestres Soberanas:** O piso de modulação (`85%`) e o teto de sprint (`105%` / `94.501 CPH`) são fixados pelo `config_colunas.json` como regras mandatórias de segurança, eliminando variáveis redundantes do espaço de busca.
 
 ---
 
@@ -121,12 +121,15 @@ O arquivo [`config_colunas.json`](config_colunas.json) mapeia as colunas do seu 
   "COL_V_ECH": "speed_actual_cph_null_filler_1",
   "COL_V_Saida": "speed_actual_cph_null_pasteurizer",
   "COL_V_Entrada_Pos_Saida": "speed_actual_cph_null_first_downstream_machine_1",
-  "Velocidade_Nominal_ECH": 94500,
-  "Tempo_Rampa_Subida_s": 10.0,
-  "Tempo_Rampa_Descida_s": 8.0,
-  "Fator_Sobremarcha": 1.01,
-  "Min_Modulacao": 0.75,
-  "Banda_Morta_CPH": 300.0,
+  "Velocidade_Nominal_ECH": 90000,
+  "Velocidade_Sprint_CPH": 94501,
+  "Tempo_Rampa_Subida_s": 30.0,
+  "Tempo_Rampa_Descida_s": 10.0,
+  "Fator_Sobremarcha": 1.050011,
+  "Min_Modulacao": 0.85,
+  "Min_Modulacao_Profunda": 0.722,
+  "Habilitar_Modulacao_Profunda": true,
+  "Banda_Morta_CPH": 100.0,
   "Alpha_Filtro_Buffer": 0.65,
   "Janela_Mediana_Buffer": 3
 }
@@ -143,12 +146,18 @@ O arquivo [`config_colunas.json`](config_colunas.json) mapeia as colunas do seu 
 | **`COL_V_Entrada`** | Coluna da velocidade da máquina a montante (**V_in**, ex: ECI ou Despaletizadora). | `"speed_actual_cph_null_first_upstream_machine_1"` |
 | **`COL_V_ECH`** | Coluna da velocidade real da **Enchedora** no histórico. | `"speed_actual_cph_null_filler_1"` |
 | **`COL_V_Saida`** | Coluna da velocidade da máquina a jusante (**V_out**, ex: Pasteurizador). | `"speed_actual_cph_null_pasteurizer"` |
-| **`Velocidade_Nominal_ECH`** | Velocidade de projeto máxima contínua da Enchedora em garrafas/hora (CPH). | `94500` |
-| **`Tempo_Rampa_Subida_s`** | Tempo em segundos para a máquina acelerar de 0 a 100% nominal (parâmetro do inversor). | `10.0` |
-| **`Tempo_Rampa_Descida_s`** | Tempo em segundos para a máquina desacelerar de 100% a 0 (parâmetro do inversor). | `8.0` |
-| **`Fator_Sobremarcha`** | Multiplicador de velocidade quando a linha estiver em sprint (ex: 1.01 = 101%). | `1.01` |
-| **`Min_Modulacao`** | Fração mínima da velocidade nominal antes de optar por parar (ex: 0.75 = 75%). | `0.75` |
-| **`Banda_Morta_CPH`** | Variação mínima em CPH para enviar novo comando ao motor (evita repique). | `300.0` |
+| **`Velocidade_Nominal_ECH`** | Velocidade nominal contínua de projeto da Enchedora em garrafas/hora (CPH). | `90000` |
+| **`Velocidade_Sprint_CPH`** | Velocidade física absoluta de sobremarcha/sprint em CPH. Deriva automaticamente o `Fator_Sobremarcha`. | `94501` |
+| **`Tempo_Rampa_Subida_s`** | Tempo em segundos para a máquina acelerar de 0 a 100% nominal (parâmetro do inversor). | `30.0` |
+| **`Tempo_Rampa_Descida_s`** | Tempo em segundos para a máquina desacelerar de 100% a 0 (parâmetro do inversor). | `10.0` |
+| **`Fator_Sobremarcha`** | Multiplicador de velocidade quando a linha estiver em sprint (ex: 1.050011 = 94.501 CPH sobre 90.000 nominal). | `1.050011` |
+| **`Min_Modulacao`** | Fração mínima da velocidade nominal antes de optar por parar (ex: 0.85 = 85%). | `0.85` |
+| **`Banda_Morta_CPH`** | Variação mínima em CPH para enviar novo comando ao motor (evita repique). | `100.0` |
+
+> ℹ️ **Interface com o CLP (Normalização Percentual Automática):**  
+> O Controlador V4 realiza todas as decisões fuzzy, rampas cinemáticas temporais e histereses internamente em **CPH físico**. No momento do despacho via OPC UA (`cliente_opc_v4.py`), quando `"unidade_escrita_setpoint": "percentual"`, o comando é normalizado automaticamente:  
+> `Setpoint_CLP (%) = (Velocidade_Calculada_CPH / Velocidade_Nominal_ECH) * 100.0`  
+> Em cruzeiro nominal (90.000 CPH), o CLP recebe **100.0%**. Em sobremarcha plena (94.501 CPH), o CLP recebe **105.001%** (ou **105.0%** no variant do inversor).
 
 ---
 
@@ -391,7 +400,7 @@ python3 Controle_Velocidade_4/teste_unitario_v4.py
   * Respeito estrito aos tetos mecânicos de desaceleração.
   * Intertravamento do modo Sprint e acionamento somente com `V_atual >= 98% * V_nom`.
   * Retomada antecipada sincronizada quando a máquina a jusante acelera.
-  * **Topologia sem B1 (Linha 512):** Valida que linhas sem B1 destravam o modo Sprint (105% / 94.500 CPH) com B2 abastecido e esteiras livres.
+  * **Topologia sem B1 (Linha 512):** Valida que linhas sem B1 destravam o modo Sprint (105% / 94.501 CPH) com B2 abastecido e esteiras livres.
   * **Alternância de Topologia (3 vs 4 Buffers):** Garante compatibilidade bidirecional ao alternar `tem_b1` entre `True` e `False`.
 
 ### 7.2 Teste de Sincronização e Integridade de Configurações (`teste_sincronizacao_configs.py`)

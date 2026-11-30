@@ -159,7 +159,7 @@ Define as tags de medição e a interface de comando de velocidade:
 | `tag_velocidade_atual` | String | `"ns=2;s=...ECH512001_S"` | Tag de leitura da velocidade real da enchedora em CPH. |
 | `tag_velocidade_jusante` | String | `"ns=2;s=...PZ512001_S"` | Tag de leitura da velocidade do pasteurizador (PZ) em CPH. |
 | `tag_escrita_setpoint` | String | `"ns=2;s=..._SG_SP_W"` | Tag do CLP onde o setpoint calculado é escrito. |
-| `unidade_escrita_setpoint` | String | `"percentual"` | `"percentual"` (envia 0 a 103%) ou `"cph"` (envia em garrafas/h). |
+| `unidade_escrita_setpoint` | String | `"percentual"` | `"percentual"` (normaliza 0 a 105% com base na nominal, ex: 94.501 CPH = 105.001%) ou `"cph"` (envia em garrafas/h). |
 | `tag_segue_habilitado` | String | `"ns=2;s=..._SG_EN_BT"` | Chave física/IHM de habilitação do Segue no CLP. Quando `False`, entra em bypass. |
 | `tag_status_maquina` | String | `"ns=2;s=..._STATUS"` | Tag booleana do status operacional da máquina no CLP. |
 | `tag_trava_entrada` | String | `"ns=2;s=..._TRAVA_ENTRADA"` | Tag da trava de entrada de garrafas (estrela) coletada exclusivamente para telemetria no InfluxDB/Grafana. |
@@ -376,7 +376,8 @@ As variáveis de ambiente têm **prioridade máxima** sobre os arquivos JSON, pe
 | `TEMPO_RAMPA_SUBIDA_S` | `30.0` | Segundos para acelerar de 0 a 100% nominal (proteção mecânica contra tombamento de garrafas). |
 | `TEMPO_RAMPA_DESCIDA_S` | `10.0` | Segundos para desacelerar de 100% a 0 nominal. |
 | `BANDA_MORTA_CPH` | `100.0` | Variação mínima em CPH necessária para enviar novo setpoint (evita hunting mecânico no inversor). |
-| `FATOR_SPRINT` | `1.05` | Multiplicador de velocidade em sobremarcha quando a linha estiver desimpedida (ex: 1.05 = 105%). |
+| `FATOR_SPRINT` | `1.050011` | Multiplicador de velocidade em sobremarcha quando a linha estiver desimpedida (ex: 1.050011 = 94.501 CPH sobre 90k). |
+| `VELOCIDADE_SPRINT_CPH` | `94501.0` | Velocidade absoluta de sprint em CPH (configurada em `config_opc_v4.json`). |
 | `MARGEM_SPRINT_B2_LIGA` | `20.0` | Margem acima de `b2_lim` necessária para ligar o Sprint. |
 | `MARGEM_SPRINT_B2_DESLIGA` | `8.0` | Margem acima de `b2_lim` para desligar o Sprint por histerese. |
 | `TEMPO_MINIMO_SPRINT_S` | `60.0` | Tempo mínimo em segundos de permanência em sprint para evitar oscilações curtas. |

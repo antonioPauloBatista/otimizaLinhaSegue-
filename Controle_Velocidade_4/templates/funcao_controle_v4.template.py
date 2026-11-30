@@ -26,6 +26,7 @@ class ControladorVelocidadeV4:
                  pct_rampa_subida=None, pct_rampa_descida=None,
                  banda_morta_cph=300.0,
                  fator_sprint=None,
+                 velocidade_sprint_cph=None,
                  margem_sprint_b2_liga=15.0,
                  margem_sprint_b2_desliga=8.7,
                  tempo_minimo_sprint_s=0.0,
@@ -51,7 +52,15 @@ class ControladorVelocidadeV4:
         self.habilitar_modulacao_profunda = bool(habilitar_modulacao_profunda)
         self.limiar_b3_profundo = float(limiar_b3_ativacao_profunda) if limiar_b3_ativacao_profunda is not None else max(75.0, self.b3_lim)
         self.peso_retomada = __PESO_RETOMADA_OPT__
-        self.fator_sprint = float(fator_sprint) if fator_sprint is not None else float(__FATOR_SPRINT_OPT__)
+        if velocidade_sprint_cph is not None and float(velocidade_sprint_cph) > 0:
+            self.velocidade_sprint_cph = float(velocidade_sprint_cph)
+            self.fator_sprint = self.velocidade_sprint_cph / float(self.vel_nom)
+        elif fator_sprint is not None:
+            self.fator_sprint = float(fator_sprint)
+            self.velocidade_sprint_cph = float(self.vel_nom) * self.fator_sprint
+        else:
+            self.fator_sprint = float(__FATOR_SPRINT_OPT__)
+            self.velocidade_sprint_cph = float(self.vel_nom) * self.fator_sprint
         self.margem_sprint_b2_liga = float(margem_sprint_b2_liga)
         self.margem_sprint_b2_desliga = float(margem_sprint_b2_desliga)
         self.tempo_minimo_sprint_s = float(tempo_minimo_sprint_s)
@@ -296,7 +305,7 @@ class ControladorVelocidadeV4:
 
         # 3. Lógica Fuzzy Takagi-Sugeno
         v_nom = self.vel_nom
-        v_sprint = self.vel_nom * self.fator_sprint
+        v_sprint = getattr(self, "velocidade_sprint_cph", self.vel_nom * self.fator_sprint)
         v_reduz_leve = self.vel_nom * self.min_mod
         v_reduz_profundo = self.vel_nom * self.min_mod_profundo
         v_reduz = v_reduz_leve

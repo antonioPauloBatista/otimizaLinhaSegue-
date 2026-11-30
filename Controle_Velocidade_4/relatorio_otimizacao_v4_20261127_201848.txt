@@ -1,0 +1,39 @@
+===========================================================================
+   RELATÓRIO FINAL DO OTIMIZADOR DE VELOCIDADE V4: BALANÇO + MOTIVOS   
+===========================================================================
+➔ Produção Real Registrada no Histórico : 96,739,668 unidades.
+➔ Produção Simulada Otimizada V4       : 149,442,973 unidades.
+➔ GANHO DE PRODUÇÃO ESTIMADO (V4)       : +52,703,305 unidades (+54.48%)
+
+[MÉTRICAS DE PARADAS E ESTABILIDADE DE PROCESSO]
+➔ Amostras em Risco de Soco Mecânico no Histórico : 12894
+➔ Amostras em Risco na Simulação Otimizada V4      : 7810
+➔ Amostras Críticas Evitadas                       : 5084 (39.4% de melhoria)
+➔ Tempo Extra de Uptime Recuperado                : 42h 22min
+
+[DISTRIBUIÇÃO DOS MOTIVOS DE OPERAÇÃO NO HISTÓRICO]
+   ↳ [ID  0 - NORMAL_FULL               ]:  86350 amostras ( 38.4%) | Velocidade Nominal (100%) - Fluxo Normal
+   ↳ [ID  1 - SPRINT_SOBREVELOCIDADE    ]:  65660 amostras ( 29.2%) | Sobrevelocidade / Sprint (> 100%) - Linha Desimpedida
+   ↳ [ID 20 - ACUMULO_SAIDA_B3          ]:  26108 amostras ( 11.6%) | Acúmulo de Garrafas no Buffer de Saída (B3 Enchedora-Pasteurizador)
+   ↳ [ID 10 - FALTA_ENTRADA_B2          ]:  15272 amostras (  6.8%) | Falta de Garrafas no Buffer de Entrada (B2 ECI-Enchedora)
+   ↳ [ID 99 - PARADA_PROPRIA_ENCHEDORA  ]:  10058 amostras (  4.5%) | Parada Local da Enchedora (Falha Mecânica / Elétrica / Operador / Cacos / Válvulas com Linha Apta)
+   ↳ [ID 91 - PARADA_INTERTRAV_ENTRADA_ECI]:   7952 amostras (  3.5%) | Parada Crítica do CLP por Falta de Garrafas na Entrada (B2 <= 10%)
+   ↳ [ID 25 - RETOMADA_ACELERANDO_SAIDA ]:   6386 amostras (  2.8%) | Saída com Acúmulo, mas Máquina da Saída Acelerando (Retomada Sincronizada)
+   ↳ [ID 92 - PARADA_INTERTRAV_SAIDA_PASTEURIZADOR]:   3330 amostras (  1.5%) | Parada Crítica do CLP por Acúmulo de Garrafas na Saída (B3 >= 90%)
+   ↳ [ID 80 - MAQUINA_SAIDA_LENTA       ]:   3186 amostras (  1.4%) | Balanço de Massa: Máquina da Saída (Pasteurizador) operando em velocidade reduzida
+   ↳ [ID 30 - CONFLITO_ENTRADA_SAIDA    ]:    583 amostras (  0.3%) | Duplo Conflito: Falta na Entrada (B2) e Acúmulo na Saída (B3) simultâneos
+   ↳ [ID 60 - LIMITADOR_RAMPA_MECANICA  ]:    135 amostras (  0.1%) | Transição em Rampa Suave Limitada pelo Slew Rate Mecânico
+   ↳ [ID 90 - PARADA_SEGURANCA_BUFFER   ]:     15 amostras (  0.0%) | Parada de Segurança do CLP por Zona Crítica de Buffer
+   ↳ [ID 70 - MAQUINA_ENTRADA_LENTA     ]:     10 amostras (  0.0%) | Balanço de Massa: Máquina da Entrada (ECI) operando em velocidade reduzida
+
+[PARÂMETROS OTIMIZADOS V4]
+➔ Velocidade Nominal Enchedora: 90,000 CPH
+➔ Piso de Modulação (CMA-ES)  : 85.0% (76,500 CPH) [Busca Automática: 85% a 95%]
+➔ Teto Sprint / Sobrevelocidade: 105.0% (94,500 CPH)
+➔ Rampa Mecânica Máxima (Slew) : 1000 CPH por passo de 30s (33.3 CPH/s)
+➔ Gatilho Falta Entrada (B2)   : < 19.5% (Rampa: 10.0%)
+➔ Gatilho Acúmulo Saída (B3)   : > 88.0% (Rampa: 17.2%)
+➔ Feedforward Extremo B1       : [Desativado / Topologia sem B1]
+➔ Feedforward Extremo B4       : > 95.0% (Margem: 2.7%)
+➔ Fator Retomada Sincronizada  : 40.1% de alívio quando a jusante está acelerando
+===========================================================================

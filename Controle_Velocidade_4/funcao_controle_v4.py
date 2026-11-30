@@ -26,6 +26,7 @@ class ControladorVelocidadeV4:
                  pct_rampa_subida=None, pct_rampa_descida=None,
                  banda_morta_cph=300.0,
                  fator_sprint=None,
+                 velocidade_sprint_cph=None,
                  margem_sprint_b2_liga=15.0,
                  margem_sprint_b2_desliga=8.7,
                  tempo_minimo_sprint_s=0.0,
@@ -39,19 +40,27 @@ class ControladorVelocidadeV4:
         self.vel_nom = float(velocidade_nominal)
         self.tem_b1 = bool(False)
         self.b1_lim = float(None) if self.tem_b1 and None is not None else None
-        self.b2_lim = 28.00
-        self.b3_lim = 68.77
-        self.b4_lim = 90.00
-        self.rampa_b2 = 19.19
-        self.rampa_b3 = 22.47
+        self.b2_lim = 19.52
+        self.b3_lim = 88.00
+        self.b4_lim = 95.00
+        self.rampa_b2 = 10.00
+        self.rampa_b3 = 17.23
         self.antecip_b1 = float(None) if self.tem_b1 and None is not None else None
-        self.antecip_b4 = 5.00
-        self.min_mod = float(min_mod) if min_mod is not None else 0.900
+        self.antecip_b4 = 2.69
+        self.min_mod = float(min_mod) if min_mod is not None else 0.850
         self.min_mod_profundo = float(min_mod_profundo) if min_mod_profundo is not None else 0.722
         self.habilitar_modulacao_profunda = bool(habilitar_modulacao_profunda)
         self.limiar_b3_profundo = float(limiar_b3_ativacao_profunda) if limiar_b3_ativacao_profunda is not None else max(75.0, self.b3_lim)
-        self.peso_retomada = 0.100
-        self.fator_sprint = float(fator_sprint) if fator_sprint is not None else float(1.050)
+        self.peso_retomada = 0.401
+        if velocidade_sprint_cph is not None and float(velocidade_sprint_cph) > 0:
+            self.velocidade_sprint_cph = float(velocidade_sprint_cph)
+            self.fator_sprint = self.velocidade_sprint_cph / float(self.vel_nom)
+        elif fator_sprint is not None:
+            self.fator_sprint = float(fator_sprint)
+            self.velocidade_sprint_cph = float(self.vel_nom) * self.fator_sprint
+        else:
+            self.fator_sprint = float(1.050011)
+            self.velocidade_sprint_cph = float(self.vel_nom) * self.fator_sprint
         self.margem_sprint_b2_liga = float(margem_sprint_b2_liga)
         self.margem_sprint_b2_desliga = float(margem_sprint_b2_desliga)
         self.tempo_minimo_sprint_s = float(tempo_minimo_sprint_s)
@@ -296,7 +305,7 @@ class ControladorVelocidadeV4:
 
         # 3. Lógica Fuzzy Takagi-Sugeno
         v_nom = self.vel_nom
-        v_sprint = self.vel_nom * self.fator_sprint
+        v_sprint = getattr(self, "velocidade_sprint_cph", self.vel_nom * self.fator_sprint)
         v_reduz_leve = self.vel_nom * self.min_mod
         v_reduz_profundo = self.vel_nom * self.min_mod_profundo
         v_reduz = v_reduz_leve

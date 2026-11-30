@@ -454,7 +454,13 @@ class ClienteOPCV4:
         else:
             self.escrever_hb_sombra = cfg_hb_sombra
 
-        fator_sprint_cfg = float(cfg_ctrl.get("fator_sprint", params_ia.get("fator_sprint", 1.038)))
+        fator_sprint_cfg = float(cfg_ctrl.get("fator_sprint", params_ia.get("fator_sprint", 1.050011)))
+        vel_sprint_cfg = cfg_ctrl.get("velocidade_sprint_cph", params_ia.get("velocidade_sprint_cph"))
+        if vel_sprint_cfg is not None and float(vel_sprint_cfg) > 0 and self.vel_nom > 0:
+            vel_sprint_cph = float(vel_sprint_cfg)
+            fator_sprint_cfg = vel_sprint_cph / self.vel_nom
+        else:
+            vel_sprint_cph = self.vel_nom * fator_sprint_cfg
         margem_liga = float(cfg_ctrl.get("margem_sprint_b2_liga", 15.0))
         margem_desliga = float(cfg_ctrl.get("margem_sprint_b2_desliga", 5.0))
         t_min_sprint = float(cfg_ctrl.get("tempo_minimo_sprint_s", 30.0))
@@ -477,6 +483,7 @@ class ClienteOPCV4:
                 tempo_rampa_descida_s=rampa_desc,
                 banda_morta_cph=banda_morta,
                 fator_sprint=fator_sprint_cfg,
+                velocidade_sprint_cph=vel_sprint_cph,
                 margem_sprint_b2_liga=margem_liga,
                 margem_sprint_b2_desliga=margem_desliga,
                 tempo_minimo_sprint_s=t_min_sprint,
@@ -492,6 +499,7 @@ class ClienteOPCV4:
                 tempo_rampa_descida_s=rampa_desc,
                 banda_morta_cph=banda_morta,
                 fator_sprint=fator_sprint_cfg,
+                velocidade_sprint_cph=vel_sprint_cph,
                 margem_sprint_b2_liga=margem_liga,
                 margem_sprint_b2_desliga=margem_desliga,
                 tempo_minimo_sprint_s=t_min_sprint
@@ -506,7 +514,7 @@ class ClienteOPCV4:
         logger.info(
             f"⚙️ Parâmetros de controle ativos: ciclo={self.ciclo_controle_s}s, "
             f"rampa_sub={rampa_sub}s, rampa_desc={rampa_desc}s, banda_morta={banda_morta:.0f} CPH, "
-            f"fator_sprint={fator_sprint_cfg:.3f}, b2_liga=+{margem_liga:.1f}%, b2_desliga=+{margem_desliga:.1f}%, "
+            f"sprint={vel_sprint_cph:.0f} CPH (fator={fator_sprint_cfg:.6f}), b2_liga=+{margem_liga:.1f}%, b2_desliga=+{margem_desliga:.1f}%, "
             f"t_min_sprint={t_min_sprint:.1f}s, alpha_ewma={alpha_ewma_cfg:.2f}, modo_sombra={self.modo_sombra}, hb_sombra={self.escrever_hb_sombra}"
         )
 
@@ -896,7 +904,7 @@ class ClienteOPCV4:
         """Escreve o setpoint otimizado no CLP adaptando automaticamente o tipo de dado."""
         pct_calc = (velocidade_cph / max(1.0, self.vel_nom)) * 100.0
         if self.modo_sombra:
-            logger.debug(f"[MODO SOMBRA] Setpoint {pct_calc:.1f}% ({velocidade_cph:.0f} CPH) calculado (Escrita no CLP ignorada).")
+            logger.debug(f"[MODO SOMBRA] Setpoint {pct_calc:.2f}% ({velocidade_cph:.0f} CPH) calculado (Escrita no CLP ignorada).")
             return
 
         cfg_maq = self.config.get("maquinas", {})
@@ -907,7 +915,7 @@ class ClienteOPCV4:
         unidade_sp = str(cfg_maq.get("unidade_escrita_setpoint", "percentual")).strip().lower()
         if unidade_sp in ["percentual", "pct", "%"]:
             val_escrever_num = pct_calc
-            texto_unidade = f"{val_escrever_num:.1f}% ({velocidade_cph:.0f} CPH)"
+            texto_unidade = f"{val_escrever_num:.2f}% ({velocidade_cph:.0f} CPH)"
         else:
             val_escrever_num = velocidade_cph
             texto_unidade = f"{velocidade_cph:.0f} CPH"
@@ -928,9 +936,9 @@ class ClienteOPCV4:
             if vtype in [ua.VariantType.Int16, ua.VariantType.Int32, ua.VariantType.Int64, ua.VariantType.UInt16, ua.VariantType.UInt32]:
                 val_escrever = ua.Variant(int(round(val_escrever_num)), vtype)
             elif vtype == ua.VariantType.Float:
-                val_escrever = ua.Variant(float(round(val_escrever_num, 2)), ua.VariantType.Float)
+                val_escrever = ua.Variant(float(round(val_escrever_num, 3)), ua.VariantType.Float)
             else:
-                val_escrever = ua.Variant(float(round(val_escrever_num, 2)), ua.VariantType.Double)
+                val_escrever = ua.Variant(float(round(val_escrever_num, 3)), ua.VariantType.Double)
 
             await self._escrever_valor_node(node_sp, val_escrever)
             logger.info(f"[CLP] Setpoint escrito com sucesso: {texto_unidade} na tag '{tag_sp}'")

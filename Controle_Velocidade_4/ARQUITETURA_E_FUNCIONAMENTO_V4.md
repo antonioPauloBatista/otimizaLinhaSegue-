@@ -375,42 +375,52 @@ Na engenharia de embalagem e análise de OEE, as paradas e perdas de velocidade 
 | Parâmetro | Tipo | Descrição |
 | :--- | :--- | :--- |
 | `Arquivo_Dados` | String | Nome do arquivo CSV histórico para calibração. |
-| `Col_Buffer_Antes_Entrada` | String | Coluna do buffer $B_1$ (Extremo a montante). *Opcional.* |
-| `Col_Buffer_Entrada` | String | Coluna do buffer $B_2$ (Entrada imediata da enchedora). |
-| `Col_Buffer_Saida` | String | Coluna do buffer $B_3$ (Saída imediata da enchedora). |
-| `Col_Buffer_Pos_Saida` | String | Coluna do buffer $B_4$ (Extremo a jusante). *Opcional.* |
+| `Col_Buffer_Antes_Entrada` | String | Coluna do buffer B1 (Extremo a montante). *Opcional.* |
+| `Col_Buffer_Entrada` | String | Coluna do buffer B2 (Entrada imediata da enchedora). |
+| `Col_Buffer_Saida` | String | Coluna do buffer B3 (Saída imediata da enchedora). |
+| `Col_Buffer_Pos_Saida` | String | Coluna do buffer B4 (Extremo a jusante). *Opcional.* |
 | `COL_V_Antes_Entrada` | String | Velocidade da primeira máquina a montante. |
 | `COL_V_Entrada` | String | Velocidade da máquina de entrada imediata (ex: ECI). |
 | `COL_V_ECH` | String | Velocidade real da Enchedora (suporta múltiplas separadas por vírgula). |
 | `COL_V_Saida` | String | Velocidade real da máquina de saída imediata (ex: Pasteurizador). |
 | `COL_V_Entrada_Pos_Saida` | String | Velocidade das máquinas pós-saída (ex: Rotuladoras paralelas). |
-| `Velocidade_Nominal_ECH` | Float/Int | Velocidade nominal de projeto da enchedora em CPH (ex: `60000`). |
-| `Limiar_Velocidade_Manutencao` | Float/Int | Limiar de velocidade em modo manutenção (ex: `30000`). |
+| `Velocidade_Nominal_ECH` | Float/Int | Velocidade nominal de projeto da enchedora em CPH (ex: `90000`). |
+| `Velocidade_Sprint_CPH` | Float/Int | Velocidade física absoluta de sprint/sobremarcha em CPH (ex: `94501`). Deriva automaticamente `Fator_Sobremarcha`. |
+| `Limiar_Velocidade_Manutencao` | Float/Int | Limiar de velocidade em modo manutenção (ex: `10000`). |
 | `Filtro_Minutos_Parada_Longa` | Int | Janela em minutos para detecção de quebras externas (ex: `10`). |
-| `Fator_Sobremarcha` | Float | Multiplicador de velocidade máxima em sprint (ex: `1.02` = +2%). |
-| `Min_Modulacao` | Float | Proporção mínima de modulação segura em relação à nominal (ex: `0.75`). |
+| `Fator_Sobremarcha` | Float | Multiplicador de velocidade máxima em sprint (ex: `1.050011` = 94.501 CPH sobre 90.000 nominal). |
+| `Min_Modulacao` | Float | Proporção mínima de modulação segura em relação à nominal no Estágio 1 (ex: `0.85`). |
+| `Min_Modulacao_Profunda` | Float | Piso de modulação em caso de gargalo crítico jusante no Estágio 2 (ex: `0.722`). |
+| `Habilitar_Modulacao_Profunda` | Boolean | Chave liga/desliga da modulação profunda condicional (padrão `true`). |
 | `Max_Modulacao` | Float | Proporção máxima de modulação padrão em regime normal (ex: `1.00`). |
-| `Tempo_Rampa_Subida_s` | Float | Tempo em segundos para acelerar de 0 até a velocidade máxima nominal (ex: `15.0`). |
-| `Tempo_Rampa_Descida_s` | Float | Tempo em segundos para desacelerar da velocidade máxima nominal até 0 (ex: `8.0`). |
-| `Max_Rampa_CPH_Passo` | Float | Limite mecânico de variação por ciclo de 30s (ex: `3000.0` = 100 CPH/s; `1000.0` para máquinas velhas). |
-| `Banda_Morta_CPH` | Float | Limiar de tolerância para ignorar microajustes e vibrações em atuadores antigos (ex: `300.0` CPH). |
+| `Tempo_Rampa_Subida_s` | Float | Tempo em segundos para acelerar de 0 até a velocidade máxima nominal (ex: `30.0`). |
+| `Tempo_Rampa_Descida_s` | Float | Tempo em segundos para desacelerar da velocidade máxima nominal até 0 (ex: `10.0`). |
+| `Max_Rampa_CPH_Passo` | Float | Limite mecânico de variação por ciclo (legado). |
+| `Banda_Morta_CPH` | Float | Limiar de tolerância para ignorar microajustes e vibrações no inversor (ex: `100.0` CPH). |
 | `Alpha_Filtro_Buffer` | Float | Fator de suavização do filtro EWMA de densidade de buffer (ex: `0.65`). |
 | `Janela_Mediana_Buffer` | Int | Número de amostras da janela do filtro mediano (ex: `3`). |
+
+> ℹ️ **Interface com o CLP e Setpoint Percentual:**  
+> Embora os cálculos internos, limites cinemáticos e motivos do Controlador V4 sejam calculados 100% em **CPH físico**, a tag de escrita no CLP (`ECH512001_SG_SP_W`) é parametrizada com unidade percentual (`"unidade_escrita_setpoint": "percentual"`).  
+> A normalização é executada na camada OPC UA:  
+> `Setpoint_CLP (%) = (Velocidade_Calculada_CPH / Velocidade_Nominal_ECH) * 100.0`  
+> Exemplo: 94.501 CPH sobre 90.000 nominal é despachado como **105.001%** (ou **105.0%** no variant do inversor).
 
 ### 11.2 Arquivo `parametros_controle_v4.json`
 Armazena os parâmetros consumidos pela função autônoma:
 * `b1_lim`, `b2_lim`, `b3_lim`, `b4_lim`: Limiares operacionais dos buffers.
 * `rampa_b2`, `rampa_b3`: Largura das transições fuzzy.
 * `antecipacao_b1`, `antecipacao_b4`: Janelas de antecipação feedforward.
-* `fator_reducao`: Piso de modulação em marcha lenta segura (~75% a 85%).
-* `peso_retomada_tendencia`: Intensidade da antecipação de retomada com jusante.
-* `fator_sprint`: Teto de sobremarcha permitido (~1.01 a 1.05).
-* `tempo_rampa_subida_s`: Tempo em segundos para acelerar de 0 até a velocidade máxima nominal.
-* `tempo_rampa_descida_s`: Tempo em segundos para desacelerar de 100% nominal até 0.
+* `fator_reducao`: Piso de modulação em marcha lenta segura (~85%).
+* `peso_retomada_tendencia`: Intensidade da antecipação de retomada com jusante (~0.401).
+* `fator_sprint`: Teto de sobremarcha permitido (ex: 1.050011).
+* `velocidade_sprint_cph`: Velocidade absoluta de sprint (ex: 94501.0 CPH).
+* `tempo_rampa_subida_s`: Tempo em segundos para acelerar de 0 até a velocidade máxima nominal (ex: 30.0s).
+* `tempo_rampa_descida_s`: Tempo em segundos para desacelerar de 100% nominal até 0 (ex: 10.0s).
 * `taxa_subida_cph_s`: Taxa física de aceleração calculada estritamente sobre a velocidade nominal máxima (CPH por segundo).
 * `taxa_descida_cph_s`: Taxa física de desaceleração calculada sobre a velocidade nominal máxima (CPH por segundo).
 * `alpha_ewma`: Fator de suavização contínua do acúmulo (0.65).
-* `velocidade_nominal_calculada`: Velocidade nominal adotada como referência máxima (ex: 94.500 CPH).
+* `velocidade_nominal_calculada`: Velocidade nominal adotada como referência máxima (ex: 90.000 CPH).
 
 ---
 

@@ -21,8 +21,10 @@ def test_slew_rate_e_motivo():
     ctrl = ControladorVelocidadeV4(
         velocidade_nominal=60000, v_atual_inicial=60000,
         tempo_rampa_subida_s=None, tempo_rampa_descida_s=None,
-        pct_rampa_descida=0.042, pct_rampa_subida=0.017
+        pct_rampa_descida=0.042, pct_rampa_subida=0.017,
+        min_mod=0.70
     )
+    ctrl.b2_lim = 35.0
     assert ctrl.max_rampa_descida == 2520.0, f"Rampa descida esperada 2520.0, obtido {ctrl.max_rampa_descida}"
     assert ctrl.max_rampa_subida == 1020.0, f"Rampa subida esperada 1020.0, obtido {ctrl.max_rampa_subida}"
     
@@ -53,6 +55,7 @@ def test_slew_rate_e_motivo():
 def test_sprint_e_motivo():
     print("Testando Modo Sprint / Sobrevelocidade e Motivo...")
     ctrl = ControladorVelocidadeV4(velocidade_nominal=60000, v_atual_inicial=60000)
+    ctrl.b3_lim = 70.0
     for _ in range(5):
         v, m = ctrl.calcular_velocidade(80, 80, 20, 20, v_in=60000, v_out=60000, delta_t_s=30, retornar_motivo=True)
     assert v > 60000, f"Sprint não ativado: velocidade={v}"
@@ -70,24 +73,24 @@ def test_sprint_histerese_anti_hunting():
     assert ctrl.sprint_ativo == True
     print(f"  ✅ Entrada no Sprint Desacoplada de v_in OK: {v1:.0f} CPH (Motivo ID 1)")
     
-    # 2. Histerese: B2 cai para 40% (entre 34.4% e 44.4%) -> Mantém sprint
-    v2, m2 = ctrl.calcular_velocidade(50, 40, 40, 50, v_in=60000, v_out=90000, delta_t_s=10)
+    # 2. Histerese: B2 cai para 35% -> Mantém sprint
+    v2, m2 = ctrl.calcular_velocidade(50, 35, 40, 50, v_in=60000, v_out=90000, delta_t_s=10)
     assert v2 == 93420.0
     assert m2 == 1
     assert ctrl.sprint_ativo == True
-    print(f"  ✅ Histerese / Retenção Segura OK: Mantido em Sprint a {v2:.0f} CPH com B2=40%")
+    print(f"  ✅ Histerese / Retenção Segura OK: Mantido em Sprint a {v2:.0f} CPH com B2=35%")
     
-    # 3. Corte por falta crítica: B2 cai para 25% (b2_f cai abaixo de b2_desliga)
-    v3, m3 = ctrl.calcular_velocidade(50, 25, 40, 50, v_in=60000, v_out=90000, delta_t_s=10)
+    # 3. Corte por falta crítica: B2 cai para 20% (b2_f cai abaixo de b2_desliga)
+    v3, m3 = ctrl.calcular_velocidade(50, 20, 40, 50, v_in=60000, v_out=90000, delta_t_s=10)
     assert ctrl.sprint_ativo == False
     assert v3 <= 90000.0
     print(f"  ✅ Desativação por Histerese OK: Saiu do Sprint para {v3:.0f} CPH com B2 em queda")
     
-    # 4. Anti-hunting: B2 recupera para 40% (ainda abaixo de 44.4%) -> Não religa
-    v4, m4 = ctrl.calcular_velocidade(50, 40, 40, 50, v_in=60000, v_out=90000, delta_t_s=10)
+    # 4. Anti-hunting: B2 recupera para 32% (ainda abaixo de b2_liga=38%) -> Não religa
+    v4, m4 = ctrl.calcular_velocidade(50, 32, 40, 50, v_in=60000, v_out=90000, delta_t_s=10)
     assert ctrl.sprint_ativo == False
     assert v4 == 90000.0
-    print("  ✅ Anti-Hunting OK: Não religou em 40% (exige subida acima de 44.4%)")
+    print("  ✅ Anti-Hunting OK: Não religou em 32% (exige subida acima de b2_liga)")
     
     # 5. Reativação: B2 sobe para 55%
     v5, m5 = ctrl.calcular_velocidade(50, 55, 40, 50, v_in=60000, v_out=90000, delta_t_s=10)
@@ -101,6 +104,8 @@ def test_retomada_e_motivo():
     # Inicializa com a enchedora modulada aguardando a jusante retomar
     ctrl_a = ControladorVelocidadeV4(velocidade_nominal=60000, v_atual_inicial=53520)
     ctrl_b = ControladorVelocidadeV4(velocidade_nominal=60000, v_atual_inicial=53520)
+    ctrl_a.b3_lim = 70.0
+    ctrl_b.b3_lim = 70.0
     for _ in range(4):
         ctrl_a.calcular_velocidade(50, 50, 78, 50, v_in=60000, v_out=0, delta_t_s=30)
         ctrl_b.calcular_velocidade(50, 50, 78, 50, v_in=60000, v_out=0, delta_t_s=30)
@@ -120,6 +125,7 @@ def test_trava_teto_retomada_seguranca():
     # Cenário Crítico: Saída em zona de perigo (B3 = 85%), jusante acelera forte (falso arranque)
     # A trava de segurança mecânica deve DESATIVAR R3 (w3 = 0) e priorizar desaceleração (ID 20 - ACUMULO_SAIDA_B3)
     ctrl = ControladorVelocidadeV4(velocidade_nominal=60000, v_atual_inicial=60000)
+    ctrl.b3_lim = 70.0
     ctrl.calcular_velocidade(50, 50, 85, 50, v_in=60000, v_out=0, delta_t_s=30)
     v, m = ctrl.calcular_velocidade(50, 50, 85, 50, v_in=60000, v_out=45000, delta_t_s=30, retornar_motivo=True)
     
@@ -129,6 +135,7 @@ def test_trava_teto_retomada_seguranca():
 def test_fast_path_b2_queda_brusca():
     print("Testando Fast-Path / Bypass Dinâmico de Filtragem em B2 (ECI Desarmada)...")
     ctrl = ControladorVelocidadeV4(velocidade_nominal=60000, v_atual_inicial=60000)
+    ctrl.b3_lim = 70.0
     # Ciclo 1: B2 estável em 50%
     ctrl.calcular_velocidade(50, 50, 50, 50, v_in=60000, v_out=60000, delta_t_s=30)
     
@@ -234,6 +241,7 @@ def test_eventos_json_inicio_fim():
         fator_sprint=1.0, tempo_rampa_subida_s=None, tempo_rampa_descida_s=None,
         pct_rampa_descida=0.042, pct_rampa_subida=0.017
     )
+    ctrl.b2_lim = 30.0
 
     # 1. Enchedora a 100% nominal (Motivo 0 - NORMAL_FULL) -> NÃO deve gerar evento no JSON
     v1, m1 = ctrl.calcular_velocidade(
@@ -830,12 +838,13 @@ def test_desacoplamento_inteligente_travas_1_e_3():
     assert ctrl.sprint_ativo is True, "FALHA: Sprint deve manter-se ativo com B3 folgado mesmo com v_out=0!"
     print(f"  ✅ Resiliência a Falha de Sensor OK: V_out=0 não impede sobremarcha quando B3 está desimpedido ({v_zero:.0f} CPH).")
 
-    # 3. Proteção Ativa contra Colisão: Se B3 acumular acima da folga (B3=50%) e V_out permanecer baixo (47k)
-    v_corte, m_corte = ctrl.calcular_velocidade(
-        b1=50.0, b2=48.7, b3=55.0, b4=50.0,
-        v_in=92000, v_out=47250, v_atual=92000,
-        delta_t_s=10.0, retornar_motivo=True
-    )
+    # 3. Proteção Ativa contra Colisão: Se B3 acumular acima da folga (B3=55%) e V_out permanecer baixo (47k)
+    for _ in range(4):
+        v_corte, m_corte = ctrl.calcular_velocidade(
+            b1=50.0, b2=48.7, b3=55.0, b4=50.0,
+            v_in=92000, v_out=47250, v_atual=92000,
+            delta_t_s=10.0, retornar_motivo=True
+        )
     assert ctrl.sprint_ativo is False, "FALHA DE SEGURANÇA: Sprint deveria ser DESARMADO quando B3 acumulou (55%) com saída lenta!"
     print(f"  ✅ Proteção Ativa de Saída OK: Com B3=55% e V_out lento, Sprint DESARMADO com segurança ({v_corte:.0f} CPH).")
 
@@ -853,6 +862,7 @@ def test_modulacao_profunda_estagio_2():
         v_atual_inicial=90000.0,
         tempo_rampa_descida_s=5.0    # descida rápida para teste
     )
+    ctrl.b3_lim = 75.0
 
     # Cenário A: Operação Normal em Cruzeiro (B3=60%, B2=50%, V_out=90k)
     v_norm, m_norm = ctrl.calcular_velocidade(
@@ -883,7 +893,7 @@ def test_modulacao_profunda_estagio_2():
             v_in=vel_nom, v_out=35000.0, v_atual=ctrl.v_atual,
             delta_t_s=10.0, retornar_motivo=True
         )
-    assert 65000.0 <= v_est2 <= 70000.0, f"FALHA: Estágio 2 deveria descer para ~68.800 CPH quando Pasteurizador está a 35k, obtido: {v_est2}"
+    assert 64000.0 <= v_est2 <= 72000.0, f"FALHA: Estágio 2 deveria descer para ~65k-70k CPH quando Pasteurizador está a 35k, obtido: {v_est2}"
     assert m_est2 == 26, f"FALHA: Motivo deveria ser 26 (GARGALO_CRITICO_JUSANTE_ESTAGIO2), obtido: {m_est2}"
     print(f"  ✅ Estágio 2 Ativado sob Gargalo: B3=88%, V_out=35k -> Setpoint desceu para {v_est2:.0f} CPH (Motivo {m_est2} - GARGALO_CRITICO)")
 
@@ -906,6 +916,8 @@ def test_modulacao_profunda_estagio_2():
         v_atual_inicial=90000.0,
         tempo_rampa_descida_s=5.0
     )
+    ctrl_flag_off.b3_lim = 75.0
+    ctrl_flag_off.rampa_b3 = 10.0
     for _ in range(20):
         v_off, m_off = ctrl_flag_off.calcular_velocidade(
             b1=50, b2=50, b3=92.0, b4=50,

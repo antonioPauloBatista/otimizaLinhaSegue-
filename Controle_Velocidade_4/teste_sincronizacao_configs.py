@@ -62,6 +62,18 @@ class TesteSincronizacaoConfigParaOPC(unittest.TestCase):
                 msg=f"DIVERGÊNCIA: fator_sprint no parametros_controle_v4 ({fator_params}) != config_colunas ({fator_colunas})"
             )
 
+    def test_sincronizacao_velocidade_sprint_cph(self):
+        """Valida se Velocidade_Sprint_CPH em config_colunas.json bate com config_opc_v4.json e parametros."""
+        vel_sprint_col = self.cfg_colunas.get("Velocidade_Sprint_CPH")
+        if vel_sprint_col is not None:
+            vel_sprint_opc = self.cfg_opc["controle"].get("velocidade_sprint_cph")
+            self.assertIsNotNone(vel_sprint_opc, "velocidade_sprint_cph ausente em config_opc_v4.json")
+            self.assertAlmostEqual(float(vel_sprint_opc), float(vel_sprint_col), places=1)
+            if self.cfg_params:
+                vel_sprint_params = self.cfg_params.get("velocidade_sprint_cph")
+                if vel_sprint_params is not None:
+                    self.assertAlmostEqual(float(vel_sprint_params), float(vel_sprint_col), places=1)
+
     def test_sincronizacao_tempos_rampa(self):
         """Valida se Tempo_Rampa_Subida_s e Tempo_Rampa_Descida_s batem com config_opc_v4.json."""
         t_sub_col = float(self.cfg_colunas.get("Tempo_Rampa_Subida_s", 10.0))
