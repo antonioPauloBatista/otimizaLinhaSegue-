@@ -1,14 +1,14 @@
 {
-  "data_otimizacao": "2026-11-08 11:53:24",
-  "Velocidade_Nominal_ECH": 45000.0,
-  "gatilho_b1_falta_extrema": 33.909083374834424,
-  "vel_ech_falta_extrema": 81.15548341725867,
-  "gatilho_b2_falta_critica": 32.252163377482766,
+  "data_otimizacao": "2026-12-04 13:17:13",
+  "Velocidade_Nominal_ECH": 120000.0,
+  "gatilho_b1_falta_extrema": 37.1760337288669,
+  "vel_ech_falta_extrema": 80.13125212263125,
+  "gatilho_b2_falta_critica": 32.223160455598595,
   "vel_ech_falta_critica": 95.0,
-  "gatilho_b3_acumulo_critico": 70.01044996711151,
+  "gatilho_b3_acumulo_critico": 79.7815517574468,
   "vel_ech_acumulo_critico": 95.0,
-  "gatilho_b4_acumulo_extremo": 83.41386106911006,
-  "vel_ech_acumulo_extremo": 91.34445321032818,
+  "gatilho_b4_acumulo_extremo": 74.53567081351609,
+  "vel_ech_acumulo_extremo": 95.0,
   "Histerese": 5.0,
   "Fator_Sobremarcha": 1.0
 }

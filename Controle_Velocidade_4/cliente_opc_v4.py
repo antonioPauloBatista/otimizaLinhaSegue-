@@ -28,6 +28,10 @@ if DIRETORIO_ATUAL not in sys.path:
 from gerenciador_buffers import GerenciadorBuffers
 from funcao_controle_v4 import ControladorVelocidadeV4
 from gravador_grafana_v4 import GravadorGrafanaV4
+try:
+    from medidor_ganho_continuo_v4 import MedidorGanhoContinuoV4
+except ImportError:
+    MedidorGanhoContinuoV4 = None
 
 try:
     from asyncua import Client, Node, ua
@@ -96,6 +100,7 @@ class SubscricaoHandler:
         self.tag_segue_hab = "" if forcar_segue_habilitado else self.cfg_maquinas.get("tag_segue_habilitado", "").strip()
         self.tag_status_maq = self.cfg_maquinas.get("tag_status_maquina", "").strip()
         self.tag_trava_entrada = self.cfg_maquinas.get("tag_trava_entrada", "").strip()
+        self.trava_entrada_invertida = bool(self.cfg_maquinas.get("trava_entrada_invertida", False))
 
     def datachange_notification(self, node: Node, val: Any, data: Any):
         """Callback assíncrono executado quando uma tag assinada comuta de valor."""
@@ -129,10 +134,14 @@ class SubscricaoHandler:
                 logger.info(f"[CLP] Status da Máquina atualizado para: {cod_st} ({desc_st})")
                 return
 
-            # 0.2 Verifica se é a tag de Trava de Entrada de Garrafas (apenas telemetria InfluxDB/Grafana)
+            # 0.2 Verifica se é a tag de Trava de Entrada de Garrafas (normalizada: 0=Aberta, 1=Fechada)
             if self.tag_trava_entrada and (tag_original == self.tag_trava_entrada or node_str == self.tag_trava_entrada):
-                self.estado.trava_entrada = bool(val) if val is not None else None
-                logger.info(f"[CLP] Trava de Entrada de Garrafas atualizada para: {self.estado.trava_entrada}")
+                if val is None:
+                    self.estado.trava_entrada = None
+                else:
+                    b_val = bool(val)
+                    self.estado.trava_entrada = (not b_val) if self.trava_entrada_invertida else b_val
+                logger.info(f"[CLP] Trava de Entrada de Garrafas atualizada para: {self.estado.trava_entrada} (0=Aberta, 1=Fechada)")
                 return
 
             # 1. Verifica se é tag de sensor de buffer
@@ -297,7 +306,7 @@ def desenhar_fluxograma_terminal(
     print(f" 📊 {bold}COMPARAÇÃO:{rst} Setpoint V4: {bold}{vel_calculada:,.0f} CPH{rst}  vs  Real no CLP: {v_atual:,.0f} CPH{txt_sc}  ({bold}Diferença SP-Real:{rst} {diff_cph:+,.0f} CPH)")
     print(f" 🔍 {bold}CAUSA-RAIZ:{rst} Máquina: {motivo_info.get('maquina_causadora')} ({motivo_info.get('localizacao_linha')}) | Status no CLP: {cor_hab}{hab_txt}{rst} | Watchdog HB: {hb_status}")
     if trava_entrada is not None:
-        trava_txt = f"{green}{bold}DESTRAVADA (1){rst}" if trava_entrada else f"{red}{bold}RESTRITA (0){rst}"
+        trava_txt = f"{red}{bold}TRAVADA (1){rst}" if trava_entrada else f"{green}{bold}ABERTA (0){rst}"
     else:
         trava_txt = f"{dim}Não Monitorada{rst}"
     hab_cmd_txt = f" | Comando Habilitar: {cyan}{bold}{habilitar_segue_status}{rst}" if habilitar_segue_status and habilitar_segue_status != "Inativo" else ""
@@ -461,8 +470,8 @@ class ClienteOPCV4:
             fator_sprint_cfg = vel_sprint_cph / self.vel_nom
         else:
             vel_sprint_cph = self.vel_nom * fator_sprint_cfg
-        margem_liga = float(cfg_ctrl.get("margem_sprint_b2_liga", 15.0))
-        margem_desliga = float(cfg_ctrl.get("margem_sprint_b2_desliga", 5.0))
+        margem_liga = float(cfg_ctrl.get("margem_sprint_b2_liga", params_ia.get("margem_sprint_b2_liga", 15.0)))
+        margem_desliga = float(cfg_ctrl.get("margem_sprint_b2_desliga", params_ia.get("margem_sprint_b2_desliga", 5.0)))
         t_min_sprint = float(cfg_ctrl.get("tempo_minimo_sprint_s", 30.0))
 
         rampa_sub = float(cfg_ctrl.get("tempo_rampa_subida_s", rampa_sub_ia))
@@ -573,24 +582,64 @@ class ClienteOPCV4:
                 f"ValorRepouso='{self.habilitar_segue_valor_repouso}'"
             )
 
-        # 5. Configuração da Tag de Trava de Entrada de garrafas (telemetria cadastrada no config_opc_v4.json)
+        # 5. Tag de Trava de Entrada de garrafas (telemetria cadastrada no config_opc_v4.json)
         self.tag_trava_entrada = str(cfg_maq.get("tag_trava_entrada", "")).strip()
+        env_trava_inv = _get_env("TRAVA_ENTRADA_INVERTIDA")
+        if env_trava_inv is not None:
+            self.trava_entrada_invertida = env_trava_inv.strip().lower() in ["true", "1", "yes", "sim"]
+            cfg_maq["trava_entrada_invertida"] = self.trava_entrada_invertida
+        else:
+            self.trava_entrada_invertida = bool(cfg_maq.get("trava_entrada_invertida", False))
         if self.tag_trava_entrada:
-            logger.info(f"🔒 Telemetria de 'Trava de Entrada' configurada via JSON na tag: '{self.tag_trava_entrada}'")
+            pol_txt = "INVERTIDA (1=Aberta, 0=Fechada -> normaliza p/ 0=Aberta)" if self.trava_entrada_invertida else "PADRÃO (0=Aberta, 1=Fechada)"
+            logger.info(f"🔒 Telemetria de 'Trava de Entrada' configurada via JSON na tag: '{self.tag_trava_entrada}' | Polaridade: {pol_txt}")
 
         # 6. Telemetria e Gravação no InfluxDB (Porta 8086 / localhost, substitui CSV)
+        id_linha = self.config.get("identificacao_linha", {})
         cfg_telemetria = dict(self.config.get("telemetria_influx", self.config.get("telemetria_grafana", {})))
+        if "unidade" not in cfg_telemetria:
+            cfg_telemetria["unidade"] = id_linha.get("fabrica", id_linha.get("unidade", "Equatorial"))
+        if "linha" not in cfg_telemetria:
+            cfg_telemetria["linha"] = id_linha.get("linha", "512")
         if telemetria_override:
             for k, v in telemetria_override.items():
                 if v is not None:
                     cfg_telemetria[k] = v
         self.gravador_grafana = GravadorGrafanaV4(cfg_telemetria)
+        self.gravador_medidor: Optional[GravadorGrafanaV4] = None
+        self.medidor_ganho = None
         if self.gravador_grafana.habilitado:
             alvo = f"Influx: {self.gravador_grafana.influx_url} (DB: {self.gravador_grafana.database})" if self.gravador_grafana.influx_url else f"Grafana: {self.gravador_grafana.grafana_url}"
             logger.info(
                 f"[Telemetria InfluxDB] Ativa: Destino Medição='{self.gravador_grafana.measurement_destino}' "
                 f"no DB='{self.gravador_grafana.database}' ({alvo})"
             )
+            if MedidorGanhoContinuoV4 is not None:
+                cfg_medidor = dict(cfg_telemetria)
+                med_dest_cfg = str(cfg_telemetria.get("measurement_medidor", "")).strip()
+                cfg_medidor["measurement_destino"] = med_dest_cfg if med_dest_cfg else f"{self.gravador_grafana.measurement_destino}_medidor"
+                self.gravador_medidor = GravadorGrafanaV4(cfg_medidor)
+                env_lim_med = _get_env("MEDIDOR_LIMIAR_PARADA_CPH")
+                cfg_lim_med = cfg_telemetria.get("velocidade_quando_trava_acionada", cfg_telemetria.get("limiar_parada_cph"))
+                lim_parada_med = float(env_lim_med) if env_lim_med else (float(cfg_lim_med) if cfg_lim_med is not None else None)
+                delta_min_med = float(_get_env("MEDIDOR_DELTA_MIN_GF") or 1.0)
+                taxa_risco_med = float(cfg_telemetria.get("taxa_risco_zona_parada", 0.12))
+                custo_parada_med = float(cfg_telemetria.get("custo_medio_parada_gf", 1500.0))
+                self.medidor_ganho = MedidorGanhoContinuoV4(
+                    b2_lim=float(getattr(self.controlador, "b2_lim", 25.0) or 25.0),
+                    b3_lim=float(getattr(self.controlador, "b3_lim", 87.04) or 87.04),
+                    vel_nom=self.vel_nom,
+                    limiar_parada_cph=lim_parada_med,
+                    delta_minimo_emissao_gf=delta_min_med,
+                    taxa_risco_zona_parada=taxa_risco_med,
+                    custo_medio_parada_gf=custo_parada_med,
+                    arquivo_estado=os.path.join(DIRETORIO_ATUAL, "estado_medidor_v4.json"),
+                )
+                logger.info(
+                    f"[Medidor Contínuo V4] Ativo: Destino='{self.gravador_medidor.measurement_destino}' "
+                    f"(limiar_parada={self.medidor_ganho.limiar_parada_cph:.0f} CPH | "
+                    f"delta_min={delta_min_med:.1f} gf)"
+                )
         else:
             logger.info("[Telemetria InfluxDB] Desativada por configuração.")
 
@@ -709,16 +758,20 @@ class ClienteOPCV4:
             self.estado.status_maquina = True
             self.estado.status_maquina_codigo = 128
 
-        # 5. Tag de trava de entrada de garrafas no CLP (exclusivo para telemetria InfluxDB/Grafana)
+        # 5. Tag de trava de entrada de garrafas no CLP (normalizada: 0=Aberta, 1=Fechada)
         tag_trava = self.tag_trava_entrada
         if tag_trava:
             try:
                 node = self.client.get_node(tag_trava)
                 val_ini = await node.read_value()
-                self.estado.trava_entrada = bool(val_ini) if val_ini is not None else None
+                if val_ini is None:
+                    self.estado.trava_entrada = None
+                else:
+                    b_ini = bool(val_ini)
+                    self.estado.trava_entrada = (not b_ini) if self.trava_entrada_invertida else b_ini
                 self.mapa_nos_para_tags[node.nodeid.to_string()] = tag_trava
                 nos_para_inscrever.append(node)
-                logger.info(f"Status inicial de 'Trava de Entrada' no CLP: {self.estado.trava_entrada}")
+                logger.info(f"Status inicial de 'Trava de Entrada' no CLP: {self.estado.trava_entrada} (0=Aberta, 1=Fechada)")
             except Exception as e:
                 self.estado.trava_entrada = None
                 logger.warning(f"Não foi possível ler/inscrever tag_trava_entrada '{tag_trava}': {e}")
@@ -973,7 +1026,8 @@ class ClienteOPCV4:
                         node_trava = self.client.get_node(self.tag_trava_entrada)
                         v_trava = await node_trava.read_value()
                         if v_trava is not None:
-                            self.estado.trava_entrada = bool(v_trava)
+                            b_tr = bool(v_trava)
+                            self.estado.trava_entrada = (not b_tr) if self.trava_entrada_invertida else b_tr
                     except Exception:
                         pass
 
@@ -1037,6 +1091,50 @@ class ClienteOPCV4:
                     )
                     # Envio não-bloqueante em background: nunca atrasa o loop de controle nem o watchdog do CLP
                     asyncio.create_task(self.gravador_grafana.enviar_ponto_async(ponto_lp))
+
+                if self.medidor_ganho is not None and self.gravador_medidor is not None and self.gravador_medidor.habilitado:
+                    try:
+                        pacote_med = self.medidor_ganho.atualizar_e_verificar_emissao(
+                            v_atual=self.estado.v_atual,
+                            v_setpoint=vel_calculada,
+                            v_sem_controle=self.estado.v_sem_controle,
+                            segue_habilitado=self.estado.segue_habilitado,
+                            trava_entrada=self.estado.trava_entrada,
+                            b1=b1_tel, b2=b2_tel, b3=b3_tel, b4=b4_tel,
+                            v_in=vin, v_out=vout,
+                            status_maquina_codigo=self.estado.status_maquina_codigo,
+                            dt_s=self.ciclo_controle_s,
+                        )
+                        pacotes_para_enviar = list(self.medidor_ganho.consumir_fechamentos_pendentes())
+                        if pacote_med is not None:
+                            pacotes_para_enviar.append(pacote_med)
+                        if pacotes_para_enviar:
+                            linha_info_med = self.config.get("identificacao_linha", {})
+                            for pac_env in pacotes_para_enviar:
+                                tags_med = {
+                                    "linha": linha_info_med.get("linha", "512"),
+                                    "fabrica": linha_info_med.get("fabrica", "Equatorial"),
+                                    "maquina": linha_info_med.get("nome_principal", "ECH512001"),
+                                    **pac_env["tags"],
+                                }
+                                lp_med = self.gravador_medidor.formatar_line_protocol(
+                                    measurement=self.gravador_medidor.measurement_destino,
+                                    tags=tags_med,
+                                    fields=pac_env["fields"],
+                                    timestamp_s=pac_env.get("timestamp_s"),
+                                )
+                                asyncio.create_task(self.gravador_medidor.enviar_ponto_async(lp_med))
+                                f_med = pac_env["fields"]
+                                prefixo_log = "[MEDIDOR FECHAMENTO HORA" if "timestamp_s" in pac_env else "[MEDIDOR"
+                                logger.info(
+                                    f"{prefixo_log} -> {self.gravador_medidor.measurement_destino}] "
+                                    f"GanhoTotal={f_med['ganho_total_garrafas_gf']:+,.0f} gf "
+                                    f"(Vel={f_med['saldo_ritmo_vs_nominal_gf']:+,.0f} + ParadasEvit=+{f_med['gf_ganhas_paradas_evitadas']:,.0f}) | "
+                                    f"ParadasEvitadas={f_med['defesas_sucesso_total']}/{f_med['incursoes_criticas_total']} ({f_med['taxa_sobrevivencia_critica_pct']:.1f}%) | "
+                                    f"Ocorridas={f_med['eventos_evitaveis']}ev ({f_med['paradas_evitaveis_por_hora']:.2f}/h)"
+                                )
+                    except Exception as e_med:
+                        logger.warning(f"[Medidor Contínuo V4] Erro não-crítico no cálculo/envio: {e_med}")
 
                 # 5. Apresentação e diagnóstico operacional via Fluxograma Sinótico no Terminal
 
@@ -1163,6 +1261,8 @@ class ClienteOPCV4:
 
 def main():
     parser = argparse.ArgumentParser(description="Cliente OPC UA Subscription e Controle V4")
+    parser.add_argument("--unidade", default=os.environ.get("UNIDADE"), help="Nome da cervejaria/unidade (ex: Equatorial, Jaguariuna)")
+    parser.add_argument("--linha", default=os.environ.get("LINHA"), help="Número ou identificador da linha (ex: 512, 501)")
     parser.add_argument("--config", default=os.path.join(DIRETORIO_ATUAL, "config_opc_v4.json"), help="Caminho do arquivo config_opc_v4.json")
     parser.add_argument("--modo-sombra", "--sombra", "--shadow", "--dry-run", action="store_true", default=None, help="Força execução em modo sombra (apenas leitura, sem escrever no CLP)")
     parser.add_argument("--modo-ativo", "--ativo", action="store_true", default=False, help="Executa em modo ativo de produção (habilita escrita de setpoint no CLP)")
@@ -1203,8 +1303,18 @@ def main():
     if getattr(args, "sem_telemetria", False):
         telemetria_override["habilitado"] = False
 
+    caminho_config = args.config
+    if args.config == os.path.join(DIRETORIO_ATUAL, "config_opc_v4.json") and (args.unidade or args.linha):
+        u = args.unidade or "Equatorial"
+        l = args.linha or "512"
+        l_tag = f"L{l}" if not str(l).startswith("L") else str(l)
+        cfg_perfil = os.path.join(DIRETORIO_ATUAL, "perfis", u, l_tag, "entrada", "config_opc_v4.json")
+        if os.path.exists(cfg_perfil):
+            caminho_config = cfg_perfil
+            logger.info(f"Carregando configuração do perfil: {u} (Linha {l}) -> {caminho_config}")
+
     cliente = ClienteOPCV4(
-        caminho_config=args.config,
+        caminho_config=caminho_config,
         modo_sombra=modo_sombra,
         escrever_hb_sombra=args.escrever_hb_sombra,
         telemetria_override=telemetria_override if telemetria_override else None

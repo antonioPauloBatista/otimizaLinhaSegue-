@@ -22,7 +22,7 @@
     "trava_filtro": "0",
     "janela_historico": "24h",
     "tempo_atualizacao_segundos": 5.0,
-    "velocidade_parada_cph": 15000.0,
+    "velocidade_parada_cph": 18000.0,
     "limiar_buffer_saida_gargalo_pct": null,
     "limiar_buffer_entrada_min_pct": null,
     "limiar_buffer_b1_min_pct": 10.0,

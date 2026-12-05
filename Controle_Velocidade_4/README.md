@@ -256,9 +256,9 @@ Para conectar o controlador ao CLP físico da fábrica através do módulo [`cli
 * **`margem_sprint_b2_liga` e `margem_sprint_b2_desliga`**: Histerese de garrafas no buffer de entrada B2 para ligar (+15%) e desligar (+5%) o sprint com estabilidade.
 * **`tempo_minimo_sprint_s`**: Tempo mínimo de permanência em sobremarcha (ex: `60.0`s) para eliminar repicadas mecânicas.
 * **`tag_status_maquina`**: Tag do CLP de status operacional da máquina (usada para diagnóstico de parada própria).
-* **`tag_trava_entrada`**: Tag da trava de entrada de garrafas (estrela) monitorada para telemetria no InfluxDB e Grafana.
+* **`tag_trava_entrada` e `trava_entrada_invertida`**: Tag da trava de entrada de garrafas (estrela) monitorada para telemetria e medidor de ganho (`0` = Aberta, `1` = Fechada). Se outra linha usar polaridade invertida (`1` = Aberta), basta definir `"trava_entrada_invertida": true` (ou `TRAVA_ENTRADA_INVERTIDA=true`) que o cliente normaliza na entrada.
 * **`habilitar_segue` (Comando Temporizado 15s)**: Permite pulsar ou manter a tag de habilitação no CLP (controlado via variáveis de ambiente `HABILITAR_SEGUE_ATIVAR=1`, `HABILITAR_SEGUE_TEMPO_S=15`, `HABILITAR_SEGUE_MODO=pulso_15s`).
-* **`telemetria_influx`**: Transmissão em segundo plano para Grafana/InfluxDB sem atrasar o loop de controle.
+* **`telemetria_influx` e Medidor Contínuo Embarcado (`_medidor`)**: Além da gravação por ciclo em `measurement_destino` (`<unidade>_<linha>_v4`), o container roda o `medidor_ganho_continuo_v4.py`, gravando em `measurement_medidor` (`<measurement_destino>_medidor`) **apenas quando há variação relevante** (`MEDIDOR_DELTA_MIN_GF=1.0`), acima do rastejo (`velocidade_quando_trava_acionada=18000.0`). Os acumuladores são **zerados a cada hora cheia** (com flush automático da hora encerrada para `HH:59:59`, preservando paradas e defesas em andamento na virada da hora), permitindo consultar cada hora separadamente ou somar qualquer janela no filtro do Grafana (`$timeFilter`). Mede o ganho total em garrafas (`ganho_total_garrafas_gf`), o ganho líquido de velocidade vs. nominal (`saldo_ritmo_vs_nominal_gf`), as garrafas salvas por paradas evitadas na zona de parada (`gf_ganhas_paradas_evitadas`, `defesas_sucesso_total`, `incursoes_criticas_total`, `taxa_sobrevivencia_critica_pct`) e as paradas que ainda ocorreram (`eventos_evitaveis`, `paradas_evitaveis_por_hora`, `gf_evitaveis_recuperaveis`). O painel pronto para importação está em `dashboards_grafana/dashboard_segue_v4_ganho_medidor.json` (com carga retroativa opcional via `backfill_medidor_grafana.py`).
 * Para ver a tabela completa de todos os parâmetros detalhados, consulte a Seção 3 do [MANUAL_CLIENTE_OPC_V4.md](MANUAL_CLIENTE_OPC_V4.md#3-dicionário-completo-de-parâmetros-config_opc_v4json).
 
 ---
@@ -280,11 +280,13 @@ WORKDIR /app
 
 RUN pip install --no-cache-dir asyncua==1.1.5 cryptography
 
-COPY cliente_opc_v4.py .
-COPY funcao_controle_v4.py .
-COPY gerenciador_buffers.py .
-COPY motivos_modulacao_enum.json .
-COPY config_opc_v4.json .
+COPY cliente_opc_v4.py /app/cliente_opc_v4.py
+COPY gravador_grafana_v4.py /app/gravador_grafana_v4.py
+COPY medidor_ganho_continuo_v4.py /app/medidor_ganho_continuo_v4.py
+COPY funcao_controle_v4.py /app/funcao_controle_v4.py
+COPY gerenciador_buffers.py /app/gerenciador_buffers.py
+COPY motivos_modulacao_enum.json /app/motivos_modulacao_enum.json
+COPY config_opc_v4.json /app/config_opc_v4.json
 
 CMD ["python", "cliente_opc_v4.py"]
 ```
@@ -412,3 +414,58 @@ python3 Controle_Velocidade_4/teste_sincronizacao_configs.py
   * Paridade de tags e velocidades nominais entre arquivos.
   * Consistência de limites físicos e rampas mecânicas.
   * Consistência do flag `tem_b1` entre a configuração de buffers e a função de controle.
+
+---
+
+## 🏢 8. Arquitetura Multi-Cervejaria e Multi-Linha
+
+O Controlador V4 suporta múltiplas fábricas e linhas com **isolamento completo de dados e backups persistidos por unidade**.
+
+### 8.1 Estrutura de Perfis (`perfis/<Unidade>/L<Linha>/`)
+```text
+Controle_Velocidade_4/
+├── perfis/
+│   ├── Equatorial/
+│   │   └── L512/
+│   │       ├── entrada/                  # config_colunas.json, config_opc_v4.json, dados_completos_fabrica.csv
+│   │       └── saida_otimizada/          # parametros_controle_v4.json, funcao_controle_v4.py, graficos, relatorios
+│   └── Jaguariuna/
+│       └── L501/
+│           ├── entrada/
+│           └── saida_otimizada/
+```
+
+### 8.2 Padronização das Tabelas no Grafana / InfluxDB
+* **Leitura de Dados da Fábrica:** `<unidade>_<linha>` (ex.: `equatorial_512`, `jaguariuna_501`)
+* **Telemetria Gravada pelo Segue V4:** `<unidade>_<linha>_v4` (ex.: `equatorial_512_v4`, `jaguariuna_501_v4`)
+
+### 8.3 Utilitário de Gestão de Perfis (`gerenciar_perfis.py`)
+```bash
+# 1. Listar todas as cervejarias e linhas cadastradas
+python3 Controle_Velocidade_4/gerenciar_perfis.py listar
+
+# 2. Ver o perfil ativo no momento
+python3 Controle_Velocidade_4/gerenciar_perfis.py status
+
+# 3. Criar uma nova cervejaria e linha
+python3 Controle_Velocidade_4/gerenciar_perfis.py criar --unidade Jaguariuna --linha 501
+
+# 4. Ativar uma cervejaria para execução local e Docker
+python3 Controle_Velocidade_4/gerenciar_perfis.py ativar --unidade Equatorial --linha 512
+```
+
+### 8.4 Calibração com o Otimizador V4
+```bash
+# Otimiza diretamente a cervejaria e linha informadas
+python3 Controle_Velocidade_4/otimizador_velocidade_v4.py --unidade Equatorial --linha 512
+```
+Ao concluir, o otimizador:
+1. Salva todos os parâmetros, relatórios, gráficos e CSV na pasta `perfis/<Unidade>/L<Linha>/saida_otimizada/`.
+2. Sincroniza os arquivos ativos na raiz para consumo imediato do container Docker.
+
+### 8.5 Execução no Docker
+No `docker-compose.yml`, defina a unidade e linha desejadas via variáveis de ambiente:
+```bash
+UNIDADE=Equatorial LINHA=512 docker compose up -d
+```
+

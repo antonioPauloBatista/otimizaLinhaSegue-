@@ -162,7 +162,8 @@ Define as tags de medição e a interface de comando de velocidade:
 | `unidade_escrita_setpoint` | String | `"percentual"` | `"percentual"` (normaliza 0 a 105% com base na nominal, ex: 94.501 CPH = 105.001%) ou `"cph"` (envia em garrafas/h). |
 | `tag_segue_habilitado` | String | `"ns=2;s=..._SG_EN_BT"` | Chave física/IHM de habilitação do Segue no CLP. Quando `False`, entra em bypass. |
 | `tag_status_maquina` | String | `"ns=2;s=..._STATUS"` | Tag booleana do status operacional da máquina no CLP. |
-| `tag_trava_entrada` | String | `"ns=2;s=..._TRAVA_ENTRADA"` | Tag da trava de entrada de garrafas (estrela) coletada exclusivamente para telemetria no InfluxDB/Grafana. |
+| `tag_trava_entrada` | String | `"ns=2;s=..._TRAVA_ENTRADA"` | Tag da trava de entrada de garrafas (estrela) coletada para telemetria e medidor de ganho (`0` = Aberta, `1` = Fechada). |
+| `trava_entrada_invertida` | Boolean | `false` | Se `true`, inverte a polaridade lida do CLP (`1` = Aberta, `0` = Fechada) e normaliza internamente para o padrão `0` = Aberta, `1` = Fechada (também configurável via ENV `TRAVA_ENTRADA_INVERTIDA`). |
 | `velocidade_nominal` | Float | `90000.0` | Velocidade nominal de regime normal da máquina em CPH. |
 
 ### 3.6 Setores dos Buffers (`buffers.B1` a `buffers.B4`)
@@ -209,7 +210,8 @@ Transmite a cada ciclo todos os campos em tempo real para o InfluxDB e dashboard
 | `influx_url` | String | `"http://10.46.12.167:8086"` | URL de acesso ao banco de dados InfluxDB. |
 | `database` / `bucket` | String | `"soda"` | Nome do bucket ou banco de dados no InfluxDB. |
 | `org` | String | `"ABinbev"` | Organização configurada no InfluxDB v2. |
-| `measurement_destino` | String | `"512_v4"` | Nome da measurement (tabela) onde os pontos da linha são salvos. |
+| `measurement_destino` | String | `"equatorial_512_v4"` | Nome da measurement (tabela) onde os pontos da linha são salvos (`<unidade>_<linha>_v4`). |
+| `measurement_medidor` | String | `"equatorial_512_v4_medidor"` | Nome da measurement do medidor contínuo embarcado (padrão `<measurement_destino>_medidor`). Grava apenas quando há mudança relevante (`>= MEDIDOR_DELTA_MIN_GF`), parada evitável ou defesa em zona crítica, usando corte `velocidade_quando_trava_acionada` (padrão `18000.0` CPH / 20% da nominal, sobrescrito por `MEDIDOR_LIMIAR_PARADA_CPH`). |
 | `usuario` / `senha` | String | `""` | Credenciais de acesso ao banco (se exigidas). |
 | `timeout_envio_s` | Float | `2.0` | Timeout máximo HTTP não-bloqueante para nunca travar o ciclo de controle. |
 

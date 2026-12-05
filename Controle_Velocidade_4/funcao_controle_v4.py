@@ -27,8 +27,8 @@ class ControladorVelocidadeV4:
                  banda_morta_cph=300.0,
                  fator_sprint=None,
                  velocidade_sprint_cph=None,
-                 margem_sprint_b2_liga=15.0,
-                 margem_sprint_b2_desliga=8.7,
+                 margem_sprint_b2_liga=15.83,
+                 margem_sprint_b2_desliga=2.00,
                  tempo_minimo_sprint_s=0.0,
                  alpha_ewma=None,
                  min_mod=None,
@@ -40,18 +40,18 @@ class ControladorVelocidadeV4:
         self.vel_nom = float(velocidade_nominal)
         self.tem_b1 = bool(False)
         self.b1_lim = float(None) if self.tem_b1 and None is not None else None
-        self.b2_lim = 19.52
-        self.b3_lim = 88.00
+        self.b2_lim = 25.00
+        self.b3_lim = 87.04
         self.b4_lim = 95.00
-        self.rampa_b2 = 10.00
-        self.rampa_b3 = 17.23
+        self.rampa_b2 = 15.60
+        self.rampa_b3 = 16.80
         self.antecip_b1 = float(None) if self.tem_b1 and None is not None else None
-        self.antecip_b4 = 2.69
+        self.antecip_b4 = 9.25
         self.min_mod = float(min_mod) if min_mod is not None else 0.850
         self.min_mod_profundo = float(min_mod_profundo) if min_mod_profundo is not None else 0.722
         self.habilitar_modulacao_profunda = bool(habilitar_modulacao_profunda)
         self.limiar_b3_profundo = float(limiar_b3_ativacao_profunda) if limiar_b3_ativacao_profunda is not None else max(75.0, self.b3_lim)
-        self.peso_retomada = 0.401
+        self.peso_retomada = 0.455
         if velocidade_sprint_cph is not None and float(velocidade_sprint_cph) > 0:
             self.velocidade_sprint_cph = float(velocidade_sprint_cph)
             self.fator_sprint = self.velocidade_sprint_cph / float(self.vel_nom)
@@ -365,9 +365,10 @@ class ControladorVelocidadeV4:
         w_ff_b4 = b4_alerta * deficit_escoamento_saida if self.b3_f < 75.0 else b4_alerta
 
         # Condição de Sprint / Sobrevelocidade com Histerese e Anti-Hunting (desacoplada de v_in):
-        # 1. Limiares dinâmicos vinculados à calibração de b2_lim e b3_lim:
-        b2_liga = min(60.0, max(38.0, self.b2_lim + self.margem_sprint_b2_liga))
-        b2_desliga = max(28.0, self.b2_lim + self.margem_sprint_b2_desliga)
+        # 1. Limiares dinâmicos vinculados à calibração de b2_lim e b3_lim (sem piso fixo hardcoded):
+        # Garante apenas piso físico de segurança acima de b2_lim (+2%) e banda morta mínima anti-hunting (+4%).
+        b2_desliga = min(56.0, max(self.b2_lim + 2.0, self.b2_lim + self.margem_sprint_b2_desliga))
+        b2_liga = min(60.0, max(b2_desliga + 4.0, self.b2_lim + self.margem_sprint_b2_liga))
         b3_liga = max(50.0, self.b3_lim - 8.0)
         b3_desliga = min(80.0, self.b3_lim - 1.0)
 

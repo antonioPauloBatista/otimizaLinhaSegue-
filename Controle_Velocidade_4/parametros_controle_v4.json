@@ -1,17 +1,16 @@
 {
     "tem_b1": false,
     "b1_lim": null,
-    "b2_lim": 19.52,
-    "b3_lim": 88.0,
+    "b2_lim": 25.0,
+    "b3_lim": 87.04,
     "b4_lim": 95.0,
-    "rampa_b2": 10.0,
-    "rampa_b3": 17.23,
+    "rampa_b2": 15.6,
+    "rampa_b3": 16.8,
     "antecipacao_b1": null,
-    "antecipacao_b4": 2.69,
+    "antecipacao_b4": 9.25,
     "fator_reducao": 0.85,
-    "peso_retomada_tendencia": 0.401,
+    "peso_retomada_tendencia": 0.455,
     "fator_sprint": 1.050011,
-    "velocidade_sprint_cph": 94501.0,
     "tempo_rampa_subida_s": 30.0,
     "tempo_rampa_descida_s": 10.0,
     "taxa_subida_cph_s": 3000.0,
@@ -22,5 +21,8 @@
     "max_rampa_descida_cph_passo": 270000.0,
     "max_rampa_cph_passo": 90000.0,
     "alpha_ewma": 0.65,
-    "velocidade_nominal_calculada": 90000
+    "velocidade_nominal_calculada": 90000,
+    "velocidade_sprint_cph": 94501.0,
+    "margem_sprint_b2_liga": 15.83,
+    "margem_sprint_b2_desliga": 2.0
 }

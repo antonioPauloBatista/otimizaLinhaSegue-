@@ -1895,14 +1895,34 @@ def exibir_resumo_auditoria_analise(
         oport_gf = gf_esp_v4 - prod_real_gf
         delta_cph = sp_med - v_med
         pct_s = (delta_cph / v_med * 100.0) if v_med > 0 else 0.0
-        print(f" • Produção Tempo Ativo  : Real: {prod_real_gf:,.0f} gf | Esperada c/ V Controlador: {gf_esp_v4:,.0f} gf")
+        tem_sem_ativo = bool(sem_col and sem_col in df_ativo.columns and df_ativo[sem_col].notna().any())
+        if tem_sem_ativo:
+            sem_med = _safe_float(df_ativo[sem_col].mean(), 0.0)
+            gf_sem_esp = float((df_ativo[sem_col].fillna(sem_med) * dt_h).sum())
+            oport_liq_gf = gf_esp_v4 - gf_sem_esp
+            delta_liq_cph = sp_med - sem_med
+            pct_liq = (delta_liq_cph / sem_med * 100.0) if sem_med > 0 else 0.0
+            print(f" • Sem Controle (Média)  : {sem_med:,.0f} CPH")
+            print(f" • Produção Tempo Ativo  : Real: {prod_real_gf:,.0f} gf | V Controlador: {gf_esp_v4:,.0f} gf | Sem Controle: {gf_sem_esp:,.0f} gf")
+        else:
+            print(f" • Produção Tempo Ativo  : Real: {prod_real_gf:,.0f} gf | Esperada c/ V Controlador: {gf_esp_v4:,.0f} gf")
         if n_on_at > 0:
             modo_auditoria = "ON_SP"
             print(f" • Desvio p/ V Ctrl      : {prod_real_gf - gf_esp_v4:+,.0f} gf ({v_med - sp_med:+,.0f} CPH)")
             conclusao_txt = "🟢 SEGUE LIGADO ATIVO (sem histórico Segue Off no filtro para confronto A/B)"
         elif oport_gf > 0:
-            print(f" • Saldo da Análise      : 🟢 Segue Ganharia +{oport_gf:,.0f} gf (+{delta_cph:,.0f} CPH | Oport. V4: +{pct_s:.2f}%)")
-            conclusao_txt = f"🟢 VALE A PENA HABILITAR O SEGUE (+{oport_gf:,.0f} gf de ganho estimado neste período)"
+            if tem_sem_ativo:
+                print(f" • Saldo vs Real (Bruto) : 🟢 Segue Ganharia +{oport_gf:,.0f} gf (+{delta_cph:,.0f} CPH | +{pct_s:.2f}%) [inclui rampas físicas]")
+                sinal_l = "+" if oport_liq_gf >= 0 else "-"
+                icone_l = "🟢" if oport_liq_gf >= 0 else "🔴"
+                print(f" • Saldo Líquido (V4xCLP): {icone_l} Setpoint V4 vs CLP: {sinal_l}{abs(oport_liq_gf):,.0f} gf ({sinal_l}{abs(delta_liq_cph):,.0f} CPH | {pct_liq:+.2f}%) [sem viés de rampa]")
+                if oport_liq_gf >= 0:
+                    conclusao_txt = f"🟢 VALE A PENA HABILITAR O SEGUE (+{oport_liq_gf:,.0f} gf líquidos de setpoint | +{oport_gf:,.0f} gf bruto vs real)"
+                else:
+                    conclusao_txt = f"⚠️ SETPOINT V4 ABAIXO DO CLP (-{abs(oport_liq_gf):,.0f} gf líquidos — ganho bruto de +{oport_gf:,.0f} gf veio de rampas físicas)"
+            else:
+                print(f" • Saldo da Análise      : 🟢 Segue Ganharia +{oport_gf:,.0f} gf (+{delta_cph:,.0f} CPH | Oport. V4: +{pct_s:.2f}%)")
+                conclusao_txt = f"🟢 VALE A PENA HABILITAR O SEGUE (+{oport_gf:,.0f} gf de ganho estimado neste período)"
         else:
             print(f" • Saldo da Análise      : 🔴 Segue Perderia -{abs(oport_gf):,.0f} gf (-{abs(delta_cph):,.0f} CPH)")
             conclusao_txt = "⚠️ MÁQUINA MANUAL SUPERIOR AO SETPOINT V4 (manter manual neste recorte)"

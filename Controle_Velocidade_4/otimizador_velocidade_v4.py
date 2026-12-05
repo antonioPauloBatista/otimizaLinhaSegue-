@@ -18,18 +18,126 @@ import sys
 import json
 import glob
 import shutil
+import argparse
+import unicodedata
+import re
 import datetime as dt
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 import matplotlib.dates as mdates
 
+def normalizar_nome_tabela(unidade: str, linha: str, sufixo: str = "") -> str:
+    """Padroniza o nome da tabela (measurement) no InfluxDB/Grafana como <unidade>_<linha><sufixo>."""
+    u = unicodedata.normalize('NFKD', str(unidade or "fabrica")).encode('ASCII', 'ignore').decode('utf-8')
+    u = re.sub(r'[^a-zA-Z0-9_]', '_', u).strip('_').lower()
+    l = unicodedata.normalize('NFKD', str(linha or "000")).encode('ASCII', 'ignore').decode('utf-8')
+    l = re.sub(r'[^a-zA-Z0-9_]', '_', l).strip('_').lower()
+    return f"{u}_{l}{sufixo}"
+
+def copiar_arquivo_seguro(origem: str, destino: str) -> bool:
+    """Copia um arquivo com segurança, evitando erro de SameFileError e garantindo diretório pai."""
+    try:
+        if not os.path.exists(origem):
+            return False
+        if os.path.abspath(origem) == os.path.abspath(destino):
+            return True
+        os.makedirs(os.path.dirname(os.path.abspath(destino)), exist_ok=True)
+        shutil.copy2(origem, destino)
+        return True
+    except Exception as e:
+        print(f"⚠️ Aviso ao copiar '{os.path.basename(origem)}' para '{destino}': {e}")
+        return False
+
 # =====================================================================
-# 1. CARREGAMENTO DE CONFIGURAÇÕES E DADOS
+# 1. CARREGAMENTO DE CONFIGURAÇÕES E DADOS (MULTI-CERVEJARIA / MULTI-LINHA)
 # =====================================================================
 BASE_DIR = os.path.dirname(os.path.abspath(__file__)) if "__file__" in locals() else os.getcwd()
-ARQUIVO_CSV = os.path.join(BASE_DIR, "dados_completos_fabrica.csv")
-ARQUIVO_CONFIG = os.path.join(BASE_DIR, "config_colunas.json")
+
+parser = argparse.ArgumentParser(description="Otimizador de Velocidade V4 - Takagi-Sugeno Multi-Planta")
+parser.add_argument("--unidade", default=None, help="Nome da cervejaria/unidade (ex: Equatorial, Jaguariuna)")
+parser.add_argument("--linha", default=None, help="Número ou identificador da linha (ex: 512, 501)")
+parser.add_argument("--perfil-dir", default=None, help="Diretório customizado de perfil")
+args, unknown = parser.parse_known_args()
+
+# Resolução da Unidade e Linha ativa:
+# Prioridade: 1) CLI (--unidade / --linha) | 2) config_colunas.json na raiz | 3) perfil_ativo.json (apenas fallback/backup)
+unidade = args.unidade
+linha = args.linha
+usou_cli_unidade_linha = bool(args.unidade or args.linha)
+perfil_ativo_path = os.path.join(BASE_DIR, "perfil_ativo.json")
+
+if not unidade or not linha:
+    cfg_temp_path = os.path.join(BASE_DIR, "config_colunas.json")
+    if os.path.exists(cfg_temp_path):
+        try:
+            with open(cfg_temp_path, "r", encoding="utf-8") as f:
+                c_tmp = json.load(f)
+                if not unidade: unidade = c_tmp.get("unidade", c_tmp.get("fabrica"))
+                if not linha: linha = c_tmp.get("linha")
+        except Exception: pass
+
+if not unidade or not linha:
+    if os.path.exists(perfil_ativo_path):
+        try:
+            with open(perfil_ativo_path, "r", encoding="utf-8") as f:
+                pa = json.load(f)
+                if not unidade: unidade = pa.get("unidade")
+                if not linha: linha = pa.get("linha")
+        except Exception: pass
+
+unidade = str(unidade or "Equatorial").strip()
+linha = str(linha or "512").strip()
+linha_tag = f"L{linha}" if not linha.startswith("L") else linha
+
+# Diretórios do perfil
+if args.perfil_dir and os.path.isdir(args.perfil_dir):
+    pasta_perfil = args.perfil_dir
+else:
+    pasta_perfil = os.path.join(BASE_DIR, "perfis", unidade, linha_tag)
+    if not os.path.exists(pasta_perfil):
+        alt_perfil = os.path.join(BASE_DIR, "perfis", unidade, linha)
+        if os.path.exists(alt_perfil):
+            pasta_perfil = alt_perfil
+
+pasta_entrada = os.path.join(pasta_perfil, "entrada")
+pasta_saida = os.path.join(pasta_perfil, "saida_otimizada")
+pasta_graficos = os.path.join(pasta_saida, "graficos")
+pasta_relatorios = os.path.join(pasta_saida, "relatorios")
+
+os.makedirs(pasta_entrada, exist_ok=True)
+os.makedirs(pasta_saida, exist_ok=True)
+os.makedirs(pasta_graficos, exist_ok=True)
+os.makedirs(pasta_relatorios, exist_ok=True)
+
+# Backup dos arquivos de entrada no perfil:
+# Quando não houver override explícito via CLI (--unidade/--linha), os arquivos da raiz
+# (config_colunas.json, config_opc_v4.json e dados_completos_fabrica.csv) sempre sobrescrevem o backup do perfil.
+for f_nome in ["config_colunas.json", "config_opc_v4.json", "dados_completos_fabrica.csv"]:
+    origem_base = os.path.join(BASE_DIR, f_nome)
+    destino_perfil = os.path.join(pasta_entrada, f_nome)
+    if os.path.exists(origem_base):
+        if (not usou_cli_unidade_linha) or (not os.path.exists(destino_perfil)):
+            copiar_arquivo_seguro(origem_base, destino_perfil)
+
+# Limpeza apenas dos relatórios antigos do perfil específico
+for f_antigo in glob.glob(os.path.join(pasta_relatorios, "relatorio_otimizacao_v4_*.txt")):
+    try: os.remove(f_antigo)
+    except Exception: pass
+
+# Arquivos de Entrada
+ARQUIVO_CONFIG = os.path.join(pasta_entrada, "config_colunas.json")
+if not os.path.exists(ARQUIVO_CONFIG):
+    ARQUIVO_CONFIG = os.path.join(BASE_DIR, "config_colunas.json")
+
+ARQUIVO_OPC_ENTRADA = os.path.join(pasta_entrada, "config_opc_v4.json")
+if not os.path.exists(ARQUIVO_OPC_ENTRADA):
+    ARQUIVO_OPC_ENTRADA = os.path.join(BASE_DIR, "config_opc_v4.json")
+
+ARQUIVO_CSV = os.path.join(pasta_entrada, "dados_completos_fabrica.csv")
+if not os.path.exists(ARQUIVO_CSV):
+    ARQUIVO_CSV = os.path.join(BASE_DIR, "dados_completos_fabrica.csv")
+
 ARQUIVO_MOTIVOS = os.path.join(BASE_DIR, "motivos_modulacao_enum.json")
 
 MIN_MODULACAO = 0.75
@@ -62,24 +170,24 @@ COL_V_ECH      = "speed_actual_cph_null_filler_1"
 COL_V_SAIDA    = "speed_actual_cph_null_pasteurizer"
 COL_V_JUSANTE  = "speed_actual_cph_null_first_downstream_machine_1"
 
-# Limpeza de relatórios antigos na pasta
-for f_antigo in glob.glob(os.path.join(BASE_DIR, "relatorio_otimizacao_v4_*.txt")):
-    try: os.remove(f_antigo)
-    except Exception: pass
-
-pasta_graficos = os.path.join(BASE_DIR, "graficos_velocidade_otimizada_v4")
-if os.path.exists(pasta_graficos):
-    try: shutil.rmtree(pasta_graficos)
-    except Exception: pass
+print(f"=====================================================================")
+print(f" OTIMIZADOR DE VELOCIDADE V4 - PERFIL: {unidade} (Linha {linha})")
+print(f" Pasta de Entrada : {pasta_entrada}")
+print(f" Pasta de Saída   : {pasta_saida}")
+print(f"=====================================================================")
 
 if os.path.exists(ARQUIVO_CONFIG):
     try:
         with open(ARQUIVO_CONFIG, "r", encoding="utf-8") as f:
             cfg = json.load(f)
+            unidade = cfg.get("unidade", unidade)
+            linha = str(cfg.get("linha", linha))
             csv_nome = cfg.get("Arquivo_Dados", "")
             if csv_nome:
                 if os.path.isabs(csv_nome):
                     ARQUIVO_CSV = csv_nome
+                elif os.path.exists(os.path.join(pasta_entrada, csv_nome)):
+                    ARQUIVO_CSV = os.path.join(pasta_entrada, csv_nome)
                 elif os.path.exists(os.path.join(BASE_DIR, csv_nome)):
                     ARQUIVO_CSV = os.path.join(BASE_DIR, csv_nome)
                 else:
@@ -404,7 +512,9 @@ def calcular_fronteiras_e_limites_dinamicos(
             (antecip_b1_lo, antecip_b1_hi),
             (antecip_b4_lo, antecip_b4_hi),
             (0.10, 0.60),  # peso_retomada
-            (min_mod_lo, min_mod_hi)
+            (min_mod_lo, min_mod_hi),
+            (6.0, 25.0),   # margem_sprint_b2_liga (acima de b2_lim)
+            (2.0, 12.0),   # margem_sprint_b2_desliga (acima de b2_lim)
         ]
         x0 = [
             (b1_lo + b1_hi) / 2.0,
@@ -412,7 +522,8 @@ def calcular_fronteiras_e_limites_dinamicos(
             (b3_lo + b3_hi) / 2.0,
             (b4_lo + b4_hi) / 2.0,
             18.0, 15.0, 10.0, 5.0, 0.35,
-            (min_mod_lo + min_mod_hi) / 2.0
+            (min_mod_lo + min_mod_hi) / 2.0,
+            12.0, 4.0,
         ]
     else:
         limites = [
@@ -423,14 +534,17 @@ def calcular_fronteiras_e_limites_dinamicos(
             (8.0, 20.0),   # rampa_b3
             (antecip_b4_lo, antecip_b4_hi),
             (0.10, 0.60),  # peso_retomada
-            (min_mod_lo, min_mod_hi)
+            (min_mod_lo, min_mod_hi),
+            (6.0, 25.0),   # margem_sprint_b2_liga (acima de b2_lim)
+            (2.0, 12.0),   # margem_sprint_b2_desliga (acima de b2_lim)
         ]
         x0 = [
             (b2_lo + b2_hi) / 2.0,
             (b3_lo + b3_hi) / 2.0,
             (b4_lo + b4_hi) / 2.0,
             18.0, 15.0, 5.0, 0.35,
-            (min_mod_lo + min_mod_hi) / 2.0
+            (min_mod_lo + min_mod_hi) / 2.0,
+            12.0, 4.0,
         ]
 
     return info, limites, np.array(x0, dtype=float), b3_teto_seguro, limite_acum_b3, limite_falta_b2
@@ -485,9 +599,11 @@ def simular_controle_v4(x_params, override_vel_nominal=None):
             min_mod = float(np.clip(x_params[9] / 100.0, LIMITES_CMA[9][0] / 100.0, LIMITES_CMA[9][1] / 100.0))
         else:
             min_mod = MIN_MODULACAO
+        margem_sprint_liga = float(np.clip(x_params[10], LIMITES_CMA[10][0], LIMITES_CMA[10][1]))
+        margem_sprint_desliga = float(np.clip(x_params[11], LIMITES_CMA[11][0], LIMITES_CMA[11][1]))
         fator_sprint = float(FATOR_SOBREMARCHA)
     else:
-        # Modo Sem B1 (7 parâmetros fixos ou 8 com busca de min_mod)
+        # Modo Sem B1 (9 parâmetros com histerese de Sprint ou 10 com busca de min_mod)
         b1_lim = 0.0
         antecip_b1 = 0.0
         b2_lim = np.clip(x_params[0], LIMITES_CMA[0][0], LIMITES_CMA[0][1])
@@ -501,6 +617,8 @@ def simular_controle_v4(x_params, override_vel_nominal=None):
             min_mod = float(np.clip(x_params[7] / 100.0, LIMITES_CMA[7][0] / 100.0, LIMITES_CMA[7][1] / 100.0))
         else:
             min_mod = MIN_MODULACAO
+        margem_sprint_liga = float(np.clip(x_params[8], LIMITES_CMA[8][0], LIMITES_CMA[8][1]))
+        margem_sprint_desliga = float(np.clip(x_params[9], LIMITES_CMA[9][0], LIMITES_CMA[9][1]))
         fator_sprint = float(FATOR_SOBREMARCHA)
 
     vel_nominal = override_vel_nominal if override_vel_nominal is not None else VELOCIDADE_NOMINAL_ECH
@@ -544,13 +662,31 @@ def simular_controle_v4(x_params, override_vel_nominal=None):
     # Feedforward B4 acoplado ao escoamento do Pasteurizador
     w_ff_b4 = np.where(b3_hist < 75.0, b4_alerta * deficit_escoamento_saida, b4_alerta)
 
-    # 4. Condição de Sprint / Sobrevelocidade (desacoplada de v_in com Trava de Velocidade da Enchedora)
-    b2_sprint_on = np.clip(b2_lim + 12.0, 35.0, 60.0)
-    b3_sprint_off = np.clip(b3_lim - 1.0, 48.0, B3_TETO_SEGURO)
-    cond_sprint_buffers = (b2_hist >= b2_sprint_on) & (b3_hist <= b3_sprint_off)
-    trava_sprint_enchedora = (v_ech_real_hist >= 0.98 * vel_nominal)
-    cond_sprint_maquinas = (v_out_real_hist >= 0.85 * vel_nominal) & trava_sprint_enchedora
-    w_sprint = np.where(cond_sprint_buffers & cond_sprint_maquinas, 1.0, 0.0)
+    # 4. Condição de Sprint / Sobrevelocidade com Histerese Dinâmica otimizada pelo CMA-ES (sem piso fixo hardcoded)
+    b2_sprint_off = float(min(56.0, max(b2_lim + 2.0, b2_lim + margem_sprint_desliga)))
+    b2_sprint_on = float(min(60.0, max(b2_sprint_off + 4.0, b2_lim + margem_sprint_liga)))
+    b3_sprint_on = float(max(50.0, b3_lim - 8.0))
+    b3_sprint_off = float(np.clip(b3_lim - 1.0, 48.0, B3_TETO_SEGURO))
+    limiar_folga_b3 = float(min(50.0, max(35.0, 0.55 * b3_lim)))
+
+    b3_folgado_arr = (b3_hist <= limiar_folga_b3)
+    saida_apta_arr = b3_folgado_arr | (v_out_real_hist >= 0.85 * vel_nominal)
+    trava_sprint_ok = (v_ech_real_hist >= 0.98 * vel_nominal)
+    cond_entrada_arr = (b2_hist >= b2_sprint_on) & (b3_hist <= b3_sprint_on) & saida_apta_arr & trava_sprint_ok
+    cond_corte_arr = (b2_hist <= b2_lim) | (b3_hist >= b3_lim) | ((~b3_folgado_arr) & (v_out_real_hist < 0.70 * vel_nominal)) | (v_ech_real_hist < 0.95 * vel_nominal)
+    cond_saida_arr = (b2_hist < b2_sprint_off) | (b3_hist > b3_sprint_off) | (~saida_apta_arr) | (~trava_sprint_ok)
+
+    w_sprint = np.zeros_like(b2_hist, dtype=float)
+    sprint_at = False
+    for i in range(len(b2_hist)):
+        if not sprint_at:
+            if cond_entrada_arr[i]:
+                sprint_at = True
+        else:
+            if cond_corte_arr[i] or cond_saida_arr[i]:
+                sprint_at = False
+        if sprint_at:
+            w_sprint[i] = 1.0
 
     # ESTÁGIO 2: MODULAÇÃO PROFUNDA (Gargalo Severo de Jusante)
     if HABILITAR_MODULACAO_PROFUNDA:
@@ -630,6 +766,10 @@ def simular_controle_v4(x_params, override_vel_nominal=None):
         peso_param = 100000.0 / (escala ** 2)
         if val < inf: penalidade_bounds += ((inf - val) ** 2) * peso_param
         if val > sup: penalidade_bounds += ((val - sup) ** 2) * peso_param
+
+    # Penalidade suave se a zona morta da histerese de Sprint for menor que 4%
+    if margem_sprint_liga < (margem_sprint_desliga + 4.0):
+        penalidade_bounds += ((margem_sprint_desliga + 4.0 - margem_sprint_liga) ** 2) * 5000.0
 
     score = producao - (paradas_soco * 2500.0 * fator_porte) - (penalidade_acel * 15.0) - penalidade_stress_buffer - penalidade_intertrav - (penalidade_bounds * fator_porte)
     return score, producao, v_otimizada, v_sug_bruta
@@ -748,6 +888,8 @@ if TEM_B1:
         min_mod_opt = float(np.clip(melhores_params[9] / 100.0, LIMITES_CMA[9][0] / 100.0, LIMITES_CMA[9][1] / 100.0))
     else:
         min_mod_opt = float(MIN_MODULACAO)
+    margem_sprint_desliga_opt = float(np.clip(melhores_params[11], LIMITES_CMA[11][0], LIMITES_CMA[11][1]))
+    margem_sprint_liga_opt = float(max(margem_sprint_desliga_opt + 4.0, np.clip(melhores_params[10], LIMITES_CMA[10][0], LIMITES_CMA[10][1])))
     fator_sprint_opt = float(FATOR_SOBREMARCHA)
 else:
     b1_opt = None
@@ -763,6 +905,8 @@ else:
         min_mod_opt = float(np.clip(melhores_params[7] / 100.0, LIMITES_CMA[7][0] / 100.0, LIMITES_CMA[7][1] / 100.0))
     else:
         min_mod_opt = float(MIN_MODULACAO)
+    margem_sprint_desliga_opt = float(np.clip(melhores_params[9], LIMITES_CMA[9][0], LIMITES_CMA[9][1]))
+    margem_sprint_liga_opt = float(max(margem_sprint_desliga_opt + 4.0, np.clip(melhores_params[8], LIMITES_CMA[8][0], LIMITES_CMA[8][1])))
     fator_sprint_opt = float(FATOR_SOBREMARCHA)
 
 # Carregar mapa de motivos
@@ -845,64 +989,119 @@ parametros_json = {
     "alpha_ewma": float(ALPHA_FILTRO_BUFFER),
     "velocidade_nominal_calculada": int(VELOCIDADE_NOMINAL_ECH),
     "velocidade_sprint_cph": round(VELOCIDADE_SPRINT_CPH, 1),
-    "fator_sprint": round(fator_sprint_opt, 6)
+    "fator_sprint": round(fator_sprint_opt, 6),
+    "margem_sprint_b2_liga": round(margem_sprint_liga_opt, 2),
+    "margem_sprint_b2_desliga": round(margem_sprint_desliga_opt, 2)
 }
 
-dir_atual = os.path.dirname(os.path.abspath(__file__)) if "__file__" in locals() else os.getcwd()
-
-with open(os.path.join(dir_atual, "parametros_controle_v4.json"), "w", encoding="utf-8") as f:
+# 1. Salvar parametros_controle_v4.json no perfil e espelhar na raiz
+caminho_params_perfil = os.path.join(pasta_saida, "parametros_controle_v4.json")
+with open(caminho_params_perfil, "w", encoding="utf-8") as f:
     json.dump(parametros_json, f, indent=4)
-print("➔ Parâmetros salvos em 'parametros_controle_v4.json'.")
+copiar_arquivo_seguro(caminho_params_perfil, os.path.join(BASE_DIR, "parametros_controle_v4.json"))
+print(f"➔ Parâmetros salvos no perfil '{caminho_params_perfil}' e sincronizados na raiz.")
 
-# Sincronização automática no config_opc_v4.json
-caminho_opc_json = os.path.join(dir_atual, "config_opc_v4.json")
-if os.path.exists(caminho_opc_json):
+# 2. Sincronização automática no config_opc_v4.json (perfil e raiz)
+caminho_opc_perfil = os.path.join(pasta_entrada, "config_opc_v4.json")
+caminho_opc_raiz = os.path.join(BASE_DIR, "config_opc_v4.json")
+caminho_opc_leitura = caminho_opc_perfil if os.path.exists(caminho_opc_perfil) else caminho_opc_raiz
+
+if os.path.exists(caminho_opc_leitura):
     try:
-        with open(caminho_opc_json, "r", encoding="utf-8") as f_opc:
+        with open(caminho_opc_leitura, "r", encoding="utf-8") as f_opc:
             cfg_opc = json.load(f_opc)
         modificado = False
+        if "identificacao_linha" in cfg_opc and isinstance(cfg_opc["identificacao_linha"], dict):
+            cfg_opc["identificacao_linha"]["fabrica"] = str(unidade)
+            cfg_opc["identificacao_linha"]["linha"] = str(linha)
+            modificado = True
+        if "telemetria_influx" in cfg_opc and isinstance(cfg_opc["telemetria_influx"], dict):
+            med_base = normalizar_nome_tabela(unidade, linha, "_v4")
+            cfg_opc["telemetria_influx"]["measurement_destino"] = med_base
+            cfg_opc["telemetria_influx"]["measurement_medidor"] = f"{med_base}_medidor"
+            # Detecção automática do platô de rastejo no histórico para o corte do medidor de ganho
+            corte_base = round(0.20 * VELOCIDADE_NOMINAL_ECH) if VELOCIDADE_NOMINAL_ECH > 0 else 18000.0
+            v_rastejo = v_ech_real_hist[(v_ech_real_hist > 1000.0) & (v_ech_real_hist <= 0.35 * VELOCIDADE_NOMINAL_ECH)]
+            if len(v_rastejo) >= 20:
+                bins_rastejo = np.round(v_rastejo / 500.0) * 500.0
+                vals_u, counts_u = np.unique(bins_rastejo, return_counts=True)
+                pico_rastejo = float(vals_u[np.argmax(counts_u)])
+                corte_detectado = max(corte_base, float(round((pico_rastejo * 1.15) / 500.0) * 500.0))
+            else:
+                corte_detectado = float(corte_base)
+            trava_inv = bool(cfg["Trava_Entrada_Invertida"]) if ("cfg" in locals() and isinstance(cfg, dict) and "Trava_Entrada_Invertida" in cfg) else bool(cfg_opc.get("maquinas", {}).get("trava_entrada_invertida", False))
+            cfg_opc["telemetria_influx"]["velocidade_quando_trava_acionada"] = float(corte_detectado)
+            cfg_opc["telemetria_influx"].pop("limiar_parada_cph", None)
+            cfg_opc["telemetria_influx"].pop("limiar_regime_off_cph", None)
+            cfg_opc["telemetria_influx"].pop("min_horas_off_baseline", None)
+            cfg_opc["telemetria_influx"]["sinal_trava_aberta"] = 1 if trava_inv else 0
+            cfg_opc["telemetria_influx"].pop("trava_aberta_sinal", None)
+            modificado = True
         if "maquinas" in cfg_opc and isinstance(cfg_opc["maquinas"], dict):
             cfg_opc["maquinas"]["velocidade_nominal"] = float(VELOCIDADE_NOMINAL_ECH)
-            if "cfg" in locals() and isinstance(cfg, dict) and "Col_Status_Maquina" in cfg and cfg["Col_Status_Maquina"]:
-                cfg_opc["maquinas"]["tag_status_maquina"] = str(cfg["Col_Status_Maquina"])
+            if "cfg" in locals() and isinstance(cfg, dict):
+                if "Col_Status_Maquina" in cfg and cfg["Col_Status_Maquina"]:
+                    cfg_opc["maquinas"]["tag_status_maquina"] = str(cfg["Col_Status_Maquina"])
+                if "Trava_Entrada_Invertida" in cfg:
+                    cfg_opc["maquinas"]["trava_entrada_invertida"] = bool(cfg["Trava_Entrada_Invertida"])
+            cfg_opc["maquinas"].setdefault("trava_entrada_invertida", False)
             modificado = True
         if "controle" in cfg_opc and isinstance(cfg_opc["controle"], dict):
             cfg_opc["controle"]["fator_sprint"] = round(fator_sprint_opt, 6)
             cfg_opc["controle"]["velocidade_sprint_cph"] = round(VELOCIDADE_SPRINT_CPH, 1)
+            cfg_opc["controle"]["margem_sprint_b2_liga"] = round(margem_sprint_liga_opt, 2)
+            cfg_opc["controle"]["margem_sprint_b2_desliga"] = round(margem_sprint_desliga_opt, 2)
             cfg_opc["controle"]["tempo_rampa_subida_s"] = float(TEMPO_RAMPA_SUBIDA_S)
             cfg_opc["controle"]["tempo_rampa_descida_s"] = float(TEMPO_RAMPA_DESCIDA_S)
             cfg_opc["controle"]["banda_morta_cph"] = float(BANDA_MORTA_CPH)
             modificado = True
         if modificado:
-            with open(caminho_opc_json, "w", encoding="utf-8") as f_opc:
+            with open(caminho_opc_perfil, "w", encoding="utf-8") as f_opc:
                 json.dump(cfg_opc, f_opc, indent=2, ensure_ascii=False)
-            print("➔ Velocidade nominal, fator_sprint, rampas e banda morta sincronizados automaticamente em 'config_opc_v4.json'.")
+            copiar_arquivo_seguro(caminho_opc_perfil, caminho_opc_raiz)
+            print(f"➔ 'config_opc_v4.json' atualizado com measurement='{normalizar_nome_tabela(unidade, linha, '_v4')}' e sincronizado na raiz.")
     except Exception as e:
         print(f"⚠️ Aviso ao sincronizar 'config_opc_v4.json': {e}")
 
-# Sincronização automática do piso de modulação no config_colunas.json
-if os.path.exists(ARQUIVO_CONFIG):
+# 3. Sincronização automática do piso de modulação no config_colunas.json (perfil e raiz)
+caminho_col_perfil = os.path.join(pasta_entrada, "config_colunas.json")
+caminho_col_raiz = os.path.join(BASE_DIR, "config_colunas.json")
+caminho_col_leitura = caminho_col_perfil if os.path.exists(caminho_col_perfil) else caminho_col_raiz
+
+if os.path.exists(caminho_col_leitura):
     try:
-        with open(ARQUIVO_CONFIG, "r", encoding="utf-8") as f_cfg:
+        with open(caminho_col_leitura, "r", encoding="utf-8") as f_cfg:
             cfg_col = json.load(f_cfg)
+        cfg_col["unidade"] = str(unidade)
+        cfg_col["linha"] = str(linha)
+        cfg_col["Grafana_Measurement"] = normalizar_nome_tabela(unidade, linha)
         cfg_col["Min_Modulacao"] = round(min_mod_opt, 3)
         cfg_col.pop("Otimizar_Min_Modulacao", None)
         cfg_col.pop("Min_Modulacao_Min", None)
         cfg_col.pop("Min_Modulacao_Max", None)
         cfg_col.pop("Faixa_Busca_Modulacao_Min", None)
         cfg_col.pop("Faixa_Busca_Modulacao_Max", None)
-        with open(ARQUIVO_CONFIG, "w", encoding="utf-8") as f_cfg:
+        with open(caminho_col_perfil, "w", encoding="utf-8") as f_cfg:
             json.dump(cfg_col, f_cfg, indent=2, ensure_ascii=False)
-        print(f"➔ Piso de modulação ótimo ({min_mod_opt*100:.1f}% / {round(min_mod_opt, 3)}) sincronizado em 'config_colunas.json'.")
+        copiar_arquivo_seguro(caminho_col_perfil, caminho_col_raiz)
+        print(f"➔ 'config_colunas.json' atualizado com tabela='{normalizar_nome_tabela(unidade, linha)}' e sincronizado na raiz.")
     except Exception as e:
         print(f"⚠️ Aviso ao atualizar 'config_colunas.json': {e}")
+
+# 4. Atualizar perfil_ativo.json na raiz
+try:
+    with open(os.path.join(BASE_DIR, "perfil_ativo.json"), "w", encoding="utf-8") as f_pa:
+        json.dump({"unidade": unidade, "linha": linha}, f_pa, indent=2, ensure_ascii=False)
+    print(f"➔ Perfil ativo registrado: {unidade} (Linha {linha}).")
+except Exception as e:
+    print(f"⚠️ Aviso ao registrar 'perfil_ativo.json': {e}")
 
 # =====================================================================
 # 6. GERAÇÃO AUTOMÁTICA DE CÓDIGO AUTÔNOMO E CONTROLADORES LIVE
 # =====================================================================
-caminho_tpl_funcao = os.path.join(dir_atual, "templates", "funcao_controle_v4.template.py")
-caminho_tpl_live = os.path.join(dir_atual, "templates", "controlador_velocidade_live_v4.template.py")
-caminho_tpl_graf = os.path.join(dir_atual, "templates", "controlador_velocidade_grafana_v4.template.py")
+caminho_tpl_funcao = os.path.join(BASE_DIR, "templates", "funcao_controle_v4.template.py")
+caminho_tpl_live = os.path.join(BASE_DIR, "templates", "controlador_velocidade_live_v4.template.py")
+caminho_tpl_graf = os.path.join(BASE_DIR, "templates", "controlador_velocidade_grafana_v4.template.py")
 
 # 1. Gerar funcao_controle_v4.py
 with open(caminho_tpl_funcao, "r", encoding="utf-8") as f:
@@ -924,6 +1123,8 @@ cod_funcao = (
     .replace("__MIN_MOD_OPT__", f"{min_mod_opt:.3f}")
     .replace("__PESO_RETOMADA_OPT__", f"{peso_retomada_opt:.3f}")
     .replace("__FATOR_SPRINT_OPT__", f"{fator_sprint_opt:.6f}")
+    .replace("__MARGEM_SPRINT_B2_LIGA__", f"{margem_sprint_liga_opt:.2f}")
+    .replace("__MARGEM_SPRINT_B2_DESLIGA__", f"{margem_sprint_desliga_opt:.2f}")
     .replace("__TEMPO_RAMPA_SUBIDA_S__", f"{TEMPO_RAMPA_SUBIDA_S:.1f}")
     .replace("__TEMPO_RAMPA_DESCIDA_S__", f"{TEMPO_RAMPA_DESCIDA_S:.1f}")
     .replace("__PCT_RAMPA_SUBIDA__", f"{PCT_RAMPA_SUBIDA:.4f}")
@@ -931,9 +1132,11 @@ cod_funcao = (
     .replace("__MAX_RAMPA__", f"{MAX_RAMPA_SUBIDA:.1f}")
     .replace("__ALPHA_EWMA__", f"{ALPHA_FILTRO_BUFFER:.2f}")
 )
-with open(os.path.join(dir_atual, "funcao_controle_v4.py"), "w", encoding="utf-8") as f:
+caminho_funcao_perfil = os.path.join(pasta_saida, "funcao_controle_v4.py")
+with open(caminho_funcao_perfil, "w", encoding="utf-8") as f:
     f.write(cod_funcao)
-print("➔ Função autônoma gerada em 'funcao_controle_v4.py'.")
+copiar_arquivo_seguro(caminho_funcao_perfil, os.path.join(BASE_DIR, "funcao_controle_v4.py"))
+print("➔ Função autônoma gerada no perfil e sincronizada em 'funcao_controle_v4.py'.")
 
 # 2. Gerar controlador_velocidade_live_v4.py
 with open(caminho_tpl_live, "r", encoding="utf-8") as f:
@@ -945,9 +1148,11 @@ cod_live = (
     .replace("__TEMPO_RAMPA_SUBIDA_S__", f"{TEMPO_RAMPA_SUBIDA_S:.1f}")
     .replace("__TEMPO_RAMPA_DESCIDA_S__", f"{TEMPO_RAMPA_DESCIDA_S:.1f}")
 )
-with open(os.path.join(dir_atual, "controlador_velocidade_live_v4.py"), "w", encoding="utf-8") as f:
+caminho_live_perfil = os.path.join(pasta_saida, "controlador_velocidade_live_v4.py")
+with open(caminho_live_perfil, "w", encoding="utf-8") as f:
     f.write(cod_live)
-print("➔ Simulador live gerado em 'controlador_velocidade_live_v4.py'.")
+copiar_arquivo_seguro(caminho_live_perfil, os.path.join(BASE_DIR, "controlador_velocidade_live_v4.py"))
+print("➔ Simulador live gerado no perfil e sincronizado em 'controlador_velocidade_live_v4.py'.")
 
 # 3. Gerar controlador_velocidade_grafana_v4.py
 with open(caminho_tpl_graf, "r", encoding="utf-8") as f:
@@ -960,12 +1165,14 @@ cod_graf = (
     .replace("__TEMPO_RAMPA_SUBIDA_S__", f"{TEMPO_RAMPA_SUBIDA_S:.1f}")
     .replace("__TEMPO_RAMPA_DESCIDA_S__", f"{TEMPO_RAMPA_DESCIDA_S:.1f}")
 )
-with open(os.path.join(dir_atual, "controlador_velocidade_grafana_v4.py"), "w", encoding="utf-8") as f:
+caminho_graf_perfil = os.path.join(pasta_saida, "controlador_velocidade_grafana_v4.py")
+with open(caminho_graf_perfil, "w", encoding="utf-8") as f:
     f.write(cod_graf)
-print("➔ Controlador Grafana live gerado em 'controlador_velocidade_grafana_v4.py'.")
+copiar_arquivo_seguro(caminho_graf_perfil, os.path.join(BASE_DIR, "controlador_velocidade_grafana_v4.py"))
+print("➔ Controlador Grafana live gerado no perfil e sincronizado em 'controlador_velocidade_grafana_v4.py'.")
 
 # 4. Gerar obter_dados_grafana_v4.py
-caminho_tpl_obter = os.path.join(dir_atual, "templates", "obter_dados_grafana_v4.template.py")
+caminho_tpl_obter = os.path.join(BASE_DIR, "templates", "obter_dados_grafana_v4.template.py")
 if os.path.exists(caminho_tpl_obter):
     with open(caminho_tpl_obter, "r", encoding="utf-8") as f:
         cod_obter = f.read()
@@ -973,10 +1180,10 @@ if os.path.exists(caminho_tpl_obter):
     tele_cfg = cfg_opc.get("telemetria_influx", {}) if 'cfg_opc' in locals() and isinstance(cfg_opc, dict) else {}
     g_url = cfg.get("Grafana_URL", tele_cfg.get("grafana_url", "http://10.46.12.163:3000")) if 'cfg' in locals() else "http://10.46.12.163:3000"
     g_bucket = cfg.get("Grafana_Bucket", tele_cfg.get("database", tele_cfg.get("bucket", "Segue"))) if 'cfg' in locals() else "Segue"
-    g_meas = cfg.get("Grafana_Measurement", tele_cfg.get("measurement_origem", "512")) if 'cfg' in locals() else "512"
+    g_meas = cfg.get("Grafana_Measurement", normalizar_nome_tabela(unidade, linha)) if 'cfg' in locals() else normalizar_nome_tabela(unidade, linha)
     g_ds = str(cfg.get("Grafana_Datasource", "17")) if 'cfg' in locals() else "17"
     g_output = cfg.get("Arquivo_Dados", "dados_completos_fabrica.csv") if 'cfg' in locals() else "dados_completos_fabrica.csv"
-    g_linha = cfg_opc.get("identificacao_linha", {}).get("linha", "512") if 'cfg_opc' in locals() and isinstance(cfg_opc, dict) else "512"
+    g_linha = cfg_opc.get("identificacao_linha", {}).get("linha", linha) if 'cfg_opc' in locals() and isinstance(cfg_opc, dict) else linha
 
     cod_obter = (
         cod_obter
@@ -992,9 +1199,11 @@ if os.path.exists(caminho_tpl_obter):
         .replace("__ORG__", "ABinbev")
         .replace("__OUTPUT_FILE__", str(g_output))
     )
-    with open(os.path.join(dir_atual, "obter_dados_grafana_v4.py"), "w", encoding="utf-8") as f:
+    caminho_obter_perfil = os.path.join(pasta_saida, "obter_dados_grafana_v4.py")
+    with open(caminho_obter_perfil, "w", encoding="utf-8") as f:
         f.write(cod_obter)
-    print("➔ Extrator de dados gerado em 'obter_dados_grafana_v4.py'.")
+    copiar_arquivo_seguro(caminho_obter_perfil, os.path.join(BASE_DIR, "obter_dados_grafana_v4.py"))
+    print("➔ Extrator de dados gerado no perfil e sincronizado em 'obter_dados_grafana_v4.py'.")
 
 # =====================================================================
 # 7. EXPORTAÇÃO CSV COMPLETA COM CÓDIGOS DE MOTIVO
@@ -1023,13 +1232,15 @@ if COL_B1_DPL_UIP:
 if COL_B4_PZ_EPC:
     df_export["Buffer_B4_Filtrado"] = b4_hist
 
-df_export.to_csv(os.path.join(dir_atual, "dados_velocidade_otimizada_v4.csv"), index=False)
-print("➔ Base de dados com motivos exportada para 'dados_velocidade_otimizada_v4.csv'.")
+caminho_csv_otim = os.path.join(pasta_saida, "dados_velocidade_otimizada_v4.csv")
+df_export.to_csv(caminho_csv_otim, index=False)
+copiar_arquivo_seguro(caminho_csv_otim, os.path.join(BASE_DIR, "dados_velocidade_otimizada_v4.csv"))
+print(f"➔ Base de dados com motivos exportada para '{caminho_csv_otim}' e sincronizada na raiz.")
 
 # =====================================================================
 # 8. GRÁFICOS DIÁRIOS COMPLETOS (PADRÃO V3: 15MIN RESAMPLE + FAIXAS COLORIDAS)
 # =====================================================================
-pasta_graf = os.path.join(dir_atual, "graficos_velocidade_otimizada_v4")
+pasta_graf = pasta_graficos
 os.makedirs(pasta_graf, exist_ok=True)
 
 df_plot = df_export.copy()
@@ -1061,7 +1272,7 @@ for dia in dias_unicos:
     if df_dia.empty: continue
 
     fig, (ax_vel, ax_buf) = plt.subplots(2, 1, figsize=(16, 10), sharex=True, gridspec_kw={'height_ratios': [2, 1]})
-    fig.suptitle(f"Controle de Velocidade Otimizado V4 - Balanço, Tendência e Motivos (Dia: {dia})", fontsize=14, fontweight="bold")
+    fig.suptitle(f"Controle de Velocidade Otimizado V4 - {unidade} L{linha} - (Dia: {dia})", fontsize=14, fontweight="bold")
 
     # Gatilhos operacionais do dia
     gatilho_b2    = df_dia["Buffer_B2_Filtrado"] < b2_opt
@@ -1120,13 +1331,16 @@ print(f"➔ Todos os {len(dias_unicos)} gráficos diários salvos com sucesso em
 # Curva de Convergência CMA-ES
 fig, ax = plt.subplots(figsize=(10, 4))
 ax.plot(hist_scores, color="#2980B9", linewidth=2.2)
-ax.set_title(f"Curva de Convergência CMA-ES V4 ({len(x_inicial)} Parâmetros Reais)", fontweight="bold")
+ax.set_title(f"Curva de Convergência CMA-ES V4 - {unidade} L{linha} ({len(x_inicial)} Parâmetros)", fontweight="bold")
 ax.set_xlabel("Geração")
 ax.set_ylabel("Fitness Score")
 ax.grid(True, linestyle="--", alpha=0.4)
 plt.tight_layout()
-plt.savefig("curva_convergencia_v4.png", dpi=140)
+caminho_convergencia = os.path.join(pasta_saida, "curva_convergencia_v4.png")
+plt.savefig(caminho_convergencia, dpi=140)
 plt.close(fig)
+copiar_arquivo_seguro(caminho_convergencia, os.path.join(BASE_DIR, "curva_convergencia_v4.png"))
+print(f"➔ Curva de convergência salva em '{caminho_convergencia}' e sincronizada na raiz.")
 
 # =====================================================================
 # 9. RELATÓRIO FINAL DETALHADO COM RESUMO DE MOTIVOS
@@ -1144,8 +1358,12 @@ contagem_motivos = pd.Series(motivos_id).value_counts()
 
 rel = []
 rel.append("="*75)
-rel.append("   RELATÓRIO FINAL DO OTIMIZADOR DE VELOCIDADE V4: BALANÇO + MOTIVOS   ")
+rel.append(f"   RELATÓRIO FINAL DO OTIMIZADOR DE VELOCIDADE V4: {unidade} (Linha {linha})   ")
 rel.append("="*75)
+rel.append(f"➔ Unidade / Cervejaria                  : {unidade}")
+rel.append(f"➔ Linha de Produção                     : {linha}")
+rel.append(f"➔ Tabela no Grafana (Measurement)       : {normalizar_nome_tabela(unidade, linha)}")
+rel.append(f"➔ Tabela Telemetria V4                  : {normalizar_nome_tabela(unidade, linha, '_v4')}")
 rel.append(f"➔ Produção Real Registrada no Histórico : {int(prod_real):,} unidades.")
 rel.append(f"➔ Produção Simulada Otimizada V4       : {int(producao_otimizada):,} unidades.")
 rel.append(f"➔ GANHO DE PRODUÇÃO ESTIMADO (V4)       : +{int(ganho):,} unidades (+{percentual:.2f}%)")
@@ -1172,6 +1390,9 @@ if OTIMIZAR_MIN_MODULACAO:
 else:
     rel.append(f"➔ Piso de Modulação Seguro     : {min_mod_opt*100:.1f}% ({int(VELOCIDADE_NOMINAL_ECH * min_mod_opt):,} CPH) [Fixo config]")
 rel.append(f"➔ Teto Sprint / Sobrevelocidade: {fator_sprint_opt*100:.1f}% ({int(VELOCIDADE_NOMINAL_ECH * fator_sprint_opt):,} CPH)")
+b2_desliga_efetivo = min(56.0, max(b2_opt + 2.0, b2_opt + margem_sprint_desliga_opt))
+b2_liga_efetivo = min(60.0, max(b2_desliga_efetivo + 4.0, b2_opt + margem_sprint_liga_opt))
+rel.append(f"➔ Histerese Sprint B2 (CMA-ES) : Liga >= {b2_liga_efetivo:.1f}% (+{margem_sprint_liga_opt:.1f}%) | Desliga < {b2_desliga_efetivo:.1f}% (+{margem_sprint_desliga_opt:.1f}%)")
 rel.append(f"➔ Rampa Mecânica Máxima (Slew) : {MAX_RAMPA_CPH_PASSO:.0f} CPH por passo de 30s ({MAX_RAMPA_CPH_PASSO/30:.1f} CPH/s)")
 rel.append(f"➔ Gatilho Falta Entrada (B2)   : < {b2_opt:.1f}% (Rampa: {rampa_b2_opt:.1f}%)")
 rel.append(f"➔ Gatilho Acúmulo Saída (B3)   : > {b3_opt:.1f}% (Rampa: {rampa_b3_opt:.1f}%)")
@@ -1187,7 +1408,9 @@ relatorio_texto = "\n".join(rel)
 print("\n" + relatorio_texto)
 
 nome_rel = f"relatorio_otimizacao_v4_{dt.datetime.now().strftime('%Y%m%d_%H%M%S')}.txt"
-with open(nome_rel, "w", encoding="utf-8") as f:
+caminho_rel = os.path.join(pasta_relatorios, nome_rel)
+with open(caminho_rel, "w", encoding="utf-8") as f:
     f.write(relatorio_texto + "\n")
-print(f"➔ Relatório salvo em '{nome_rel}'.")
-print("\n✅ EXECUÇÃO V4 CONCLUÍDA COM SUCESSO!")
+copiar_arquivo_seguro(caminho_rel, os.path.join(BASE_DIR, "relatorio_otimizacao_v4_recente.txt"))
+print(f"➔ Relatório salvo no perfil '{caminho_rel}' e sincronizado na raiz.")
+print(f"\n✅ EXECUÇÃO V4 CONCLUÍDA COM SUCESSO PARA {unidade} (Linha {linha})!")

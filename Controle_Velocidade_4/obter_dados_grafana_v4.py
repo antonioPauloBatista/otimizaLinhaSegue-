@@ -6,8 +6,8 @@ Conecta na API do Grafana (proxy InfluxDB), extrai as séries temporais da linha
 reconstrói o DataFrame no formato tabular wide padronizado (com Timestamp) e salva
 o arquivo CSV no formato exato esperado pelo otimizador matemático (CMA-ES).
 
-Gerado automaticamente pelo modelo V4 em: 2026-11-27 20:18:23
-Linha Alvo: 512 | Measurement: 512 | Bucket: Segue
+Gerado automaticamente pelo modelo V4 em: 2026-12-04 18:12:42
+Linha Alvo: 512 | Measurement: equatorial_512 | Bucket: Segue
 """
 
 import os
@@ -34,7 +34,7 @@ GRAFANA_PASSWORD_DEFAULT = "!ambev2021"
 GRAFANA_TOKEN_DEFAULT = ""
 DATASOURCE_SELECTOR_DEFAULT = "17"
 BUCKET_DEFAULT = "Segue"
-MEASUREMENT_DEFAULT = "512"
+MEASUREMENT_DEFAULT = "equatorial_512"
 ORG_DEFAULT = "ABinbev"
 OUTPUT_FILE_DEFAULT = "dados_completos_fabrica.csv"
 
@@ -85,7 +85,7 @@ def carregar_configuracoes_locais():
                     cfg_final["org"] = tele["org"]
                 if tele.get("measurement_origem"):
                     cfg_final["measurement"] = tele["measurement_origem"]
-                elif tele.get("measurement_destino") and cfg_final["measurement"] == "512":
+                elif tele.get("measurement_destino") and cfg_final["measurement"] == "equatorial_512":
                     cfg_final["measurement"] = tele["measurement_destino"].replace("_v4", "")
         except Exception as e:
             print(f"⚠️ Aviso ao carregar '{ARQUIVO_CONFIG_OPC}': {e}")

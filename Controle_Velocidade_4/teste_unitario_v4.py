@@ -64,7 +64,12 @@ def test_sprint_e_motivo():
 
 def test_sprint_histerese_anti_hunting():
     print("Testando Modo Sprint com Histerese Dinâmica e Anti-Hunting (1.038)...")
-    ctrl = ControladorVelocidadeV4(velocidade_nominal=90000, fator_sprint=1.038)
+    ctrl = ControladorVelocidadeV4(
+        velocidade_nominal=90000,
+        fator_sprint=1.038,
+        margem_sprint_b2_liga=15.0,
+        margem_sprint_b2_desliga=5.0,
+    )
     
     # 1. Entrada com DPL lenta (v_in=60k < 90% de 90k)
     v1, m1 = ctrl.calcular_velocidade(50, 50, 40, 50, v_in=60000, v_out=90000, delta_t_s=10)
@@ -928,7 +933,36 @@ def test_modulacao_profunda_estagio_2():
     assert m_off == 20, f"FALHA: Com flag desligada, motivo deve ser 20, obtido: {m_off}"
     print(f"  ✅ Feature Flag Off (Zero Regressão): B3=92%, V_out=35k, Flag=False -> Piso estrito em {v_off:.0f} CPH (Motivo {m_off})")
 
+def test_histerese_sprint_sem_piso_fixo():
+    print("Testando Remoção do Piso Fixo Hardcoded (38%/28%) na Histerese do Sprint...")
+    ctrl = ControladorVelocidadeV4(
+        velocidade_nominal=90000,
+        fator_sprint=1.050011,
+        margem_sprint_b2_liga=12.0,
+        margem_sprint_b2_desliga=4.0,
+        alpha_ewma=1.0
+    )
+    ctrl.b2_lim = 19.52
+    # b2_desliga = 19.52 + 4.0 = 23.52% (abaixo do antigo piso 28%)
+    # b2_liga    = 19.52 + 12.0 = 31.52% (abaixo do antigo piso 38%)
+
+    # 1. B2 = 34% (< 38% antigo, mas >= 31.52%) deve ligar Sprint
+    v1, m1 = ctrl.calcular_velocidade(50, 34.0, 20.0, 20.0, v_in=90000, v_out=90000, v_atual=90000, delta_t_s=10)
+    assert ctrl.sprint_ativo is True and m1 == 1, f"Sprint deveria ligar em B2=34% (>31.52%), obtido v={v1}, m={m1}"
+    print(f"  ✅ Sprint Ligou em B2=34% (sem piso 38%): {v1:.0f} CPH")
+
+    # 2. B2 = 25% (< 28% antigo, mas >= 23.52%) deve manter Sprint
+    v2, m2 = ctrl.calcular_velocidade(50, 25.0, 20.0, 20.0, v_in=90000, v_out=90000, v_atual=90000, delta_t_s=10)
+    assert ctrl.sprint_ativo is True and m2 == 1, f"Sprint deveria manter em B2=25% (>23.52%), obtido v={v2}, m={m2}"
+    print(f"  ✅ Sprint Mantido em B2=25% (sem piso 28%): {v2:.0f} CPH")
+
+    # 3. B2 = 22% (< 23.52%) deve desligar Sprint
+    v3, m3 = ctrl.calcular_velocidade(50, 22.0, 20.0, 20.0, v_in=90000, v_out=90000, v_atual=90000, delta_t_s=10)
+    assert ctrl.sprint_ativo is False, f"Sprint deveria desligar em B2=22% (<23.52%), obtido sprint_ativo={ctrl.sprint_ativo}"
+    print(f"  ✅ Sprint Desligado em B2=22% (<23.52%): {v3:.0f} CPH")
+
 if __name__ == "__main__":
+    test_histerese_sprint_sem_piso_fixo()
     test_modulacao_profunda_estagio_2()
     test_desacoplamento_inteligente_travas_1_e_3()
     test_topologia_sem_b1_sprint_desbloqueado()

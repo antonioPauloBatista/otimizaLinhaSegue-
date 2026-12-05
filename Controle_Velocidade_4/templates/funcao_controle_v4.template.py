@@ -27,8 +27,8 @@ class ControladorVelocidadeV4:
                  banda_morta_cph=300.0,
                  fator_sprint=None,
                  velocidade_sprint_cph=None,
-                 margem_sprint_b2_liga=15.0,
-                 margem_sprint_b2_desliga=8.7,
+                 margem_sprint_b2_liga=__MARGEM_SPRINT_B2_LIGA__,
+                 margem_sprint_b2_desliga=__MARGEM_SPRINT_B2_DESLIGA__,
                  tempo_minimo_sprint_s=0.0,
                  alpha_ewma=None,
                  min_mod=None,
@@ -365,9 +365,10 @@ class ControladorVelocidadeV4:
         w_ff_b4 = b4_alerta * deficit_escoamento_saida if self.b3_f < 75.0 else b4_alerta
 
         # Condição de Sprint / Sobrevelocidade com Histerese e Anti-Hunting (desacoplada de v_in):
-        # 1. Limiares dinâmicos vinculados à calibração de b2_lim e b3_lim:
-        b2_liga = min(60.0, max(38.0, self.b2_lim + self.margem_sprint_b2_liga))
-        b2_desliga = max(28.0, self.b2_lim + self.margem_sprint_b2_desliga)
+        # 1. Limiares dinâmicos vinculados à calibração de b2_lim e b3_lim (sem piso fixo hardcoded):
+        # Garante apenas piso físico de segurança acima de b2_lim (+2%) e banda morta mínima anti-hunting (+4%).
+        b2_desliga = min(56.0, max(self.b2_lim + 2.0, self.b2_lim + self.margem_sprint_b2_desliga))
+        b2_liga = min(60.0, max(b2_desliga + 4.0, self.b2_lim + self.margem_sprint_b2_liga))
         b3_liga = max(50.0, self.b3_lim - 8.0)
         b3_desliga = min(80.0, self.b3_lim - 1.0)
 

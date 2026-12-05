@@ -19,6 +19,20 @@ import requests
 logger = logging.getLogger("GravadorGrafanaV4")
 
 
+def normalizar_nome_tabela(unidade: str, linha: str, sufixo: str = "") -> str:
+    """
+    Padroniza o nome da tabela (measurement) no InfluxDB/Grafana como <unidade>_<linha><sufixo>.
+    Exemplo: normalizar_nome_tabela("Equatorial", "512", "_v4") -> "equatorial_512_v4"
+    """
+    import unicodedata
+    import re
+    u = unicodedata.normalize('NFKD', str(unidade or "fabrica")).encode('ASCII', 'ignore').decode('utf-8')
+    u = re.sub(r'[^a-zA-Z0-9_]', '_', u).strip('_').lower()
+    l = unicodedata.normalize('NFKD', str(linha or "000")).encode('ASCII', 'ignore').decode('utf-8')
+    l = re.sub(r'[^a-zA-Z0-9_]', '_', l).strip('_').lower()
+    return f"{u}_{l}{sufixo}"
+
+
 class GravadorGrafanaV4:
     """
     Cliente de envio de telemetria industrial para o InfluxDB via API do Grafana.
@@ -44,7 +58,14 @@ class GravadorGrafanaV4:
         self.senha = str(cfg.get("senha", cfg.get("grafana_password", ""))).strip()
         self.influx_token = str(cfg.get("influx_token", cfg.get("influx_token_direto", ""))).strip()
         self.org = str(cfg.get("org", "ABinbev")).strip()
-        self.measurement_destino = str(cfg.get("measurement_destino", "512_v4")).strip()
+        unidade_cfg = cfg.get("unidade", cfg.get("fabrica", ""))
+        linha_cfg = cfg.get("linha", "")
+        if "measurement_destino" in cfg and cfg["measurement_destino"]:
+            self.measurement_destino = str(cfg["measurement_destino"]).strip()
+        elif unidade_cfg and linha_cfg:
+            self.measurement_destino = normalizar_nome_tabela(unidade_cfg, linha_cfg, "_v4")
+        else:
+            self.measurement_destino = str(cfg.get("measurement_destino", "512_v4")).strip()
         self.timeout_envio_s = float(cfg.get("timeout_envio_s", 2.0))
 
         # 2. Configuração do Grafana (Fallback secundário caso InfluxDB direto não responda)
