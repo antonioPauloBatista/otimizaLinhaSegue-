@@ -1,14 +1,15 @@
 {
   "identificacao_linha": {
-    "linha": "512",
-    "fabrica": "Equatorial",
-    "nome_montante": "DPL512001",
-    "nome_principal": "ECH512001",
-    "nome_jusante": "PZ512001",
-    "nome_pos_jusante": "EPC512001"
+    "linha": "541",
+    "fabrica": "Itapissuma",
+    "nome_ante_montante": "DPL541001",
+    "nome_montante": "UIP541001",
+    "nome_principal": "ECH541001",
+    "nome_jusante": "PZ541001",
+    "nome_pos_jusante": "RT541001"
   },
   "servidor_opc": {
-    "url": "opc.tcp://10.46.12.163:49500",
+    "url": "opc.tcp://10.50.12.216:49340",
     "usuario": "",
     "senha": "",
     "timeout_s": 5.0,
@@ -16,529 +17,458 @@
     "publishing_interval_ms": 500
   },
   "heartbeat": {
-    "tag": "ns=2;s=L512_ECH512001.ECH512001.SEGUE.ECH512001_SG_HB",
+    "tag": "ns=2;s=L541_ECH541001.ECH541001.SEGUE.ECH541001_SG_HB",
     "intervalo_s": 1.2,
     "modo": "toggle",
     "descricao": "Watchdog Handshake: O otimizador sempre escreve 1 (ou True) e o CLP zera para 0."
   },
   "habilitar_segue": {
-    "tag": "ns=2;s=L512_ECH512001.ECH512001.SEGUE.ECH512001_SG_EN_BT",
+    "tag": "ns=2;s=L541_ECH541001.ECH541001.SEGUE.ECH541001_SG_EN_BT",
     "ativo": false,
     "tempo_s": 15.0,
     "modo": "pulso_15s",
     "descricao": "Acionamento da tag de habilitação do Segue no CLP por 15 segundos ou sustentação enquanto em 1."
   },
   "maquinas": {
-    "tag_velocidade_montante": "ns=2;s=L512_DPL512001.DPL512001.LMS.DPL512001_S",
-    "tag_velocidade_atual": "ns=2;s=L512_ECH512001.ECH512001.LMS.ECH512001_S",
-    "tag_velocidade_jusante": "ns=2;s=L512_PZ512001.PZ512001.LMS.PZ512001_S",
-    "tag_escrita_setpoint": "ns=2;s=L512_ECH512001.ECH512001.SEGUE.ECH512001_SG_SP_W",
+    "tag_velocidade_montante": "ns=2;s=L541_UIP541001.UIP541001.LMS.UIP541001_S",
+    "tag_velocidade_atual": "ns=2;s=L541_UIP541001.UIP541001.LMS.UIP541001_S",
+    "tag_velocidade_jusante": "ns=2;s=L541_UIP541001.UIP541001.LMS.UIP541001_S",
+    "tag_escrita_setpoint": "ns=2;s=L541_ECH541001.ECH541001.SEGUE.ECH541001_SG_SP_W",
     "unidade_escrita_setpoint": "percentual",
-    "tag_segue_habilitado": "ns=2;s=L512_ECH512001.ECH512001.SEGUE.ECH512001_SG_EN_BT",
-    "tag_status_maquina": "ns=2;s=L512_ECH512001.ECH512001.LMS.ECH512001_STATUS",
-    "tag_trava_entrada": "ns=2;s=L512_ECH512001.ECH512001.SEGUE.ECH512001_SG_INTERLOCK06",
+    "tag_segue_habilitado": "ns=2;s=L541_ECH541001.ECH541001.SEGUE.ECH541001_SG_EN_BT",
+    "tag_status_maquina": "ns=2;s=L541_ECH541001.ECH541001.LMS.ECH541001_STATUS",
+    "tag_trava_entrada": "ns=2;s=L541_ECH541001.ECH541001.SEGUE.ECH541001_SG_TRV_GRF",
     "trava_entrada_invertida": false,
-    "tag_velocidade_sem_controle": "ns=2;s=L512_ECH512001.ECH512001.SEGUE.Velocidade_Projeto",
-    "velocidade_nominal": 90000.0
+    "tag_velocidade_sem_controle": "",
+    "velocidade_nominal": 60000.0
   },
   "buffers": {
     "B1": {
-      "nome": "B1 - Inexistente na Linha (Layout de 3 Buffers)",
-      "capacidade_area_total_m2": 0.0,
-      "setores": []
-    },
-    "B2": {
-      "nome": "B2 - Entrada Imediata (Alimentação Enchedora DPL-ECH)",
-      "capacidade_area_total_m2": 32.0,
+      "nome": "B1 - Extremo Entrada (DPL-UIP)",
+      "capacidade_area_total_m2": 51.24,
       "setores": [
         {
           "ordem": 1,
-          "tag": "ns=2;s=L512_TRP512002.TRP512001.SEGUE.DPL-ECH.106B2",
+          "tag": "ns=2;s=L541_TRP541001.TRP541001.0-DPL-UIP.113B2",
+          "comprimento_m": 4.1,
+          "largura_m": 0.34,
+          "contato_ativo": false,
+          "habilitado": true,
+          "descricao": "Sensor 113B2"
+        },
+        {
+          "ordem": 2,
+          "tag": "ns=2;s=L541_TRP541001.TRP541001.0-DPL-UIP.112B2",
           "comprimento_m": 2.9,
-          "largura_m": 0.4,
+          "largura_m": 0.34,
+          "contato_ativo": false,
+          "habilitado": true,
+          "descricao": "Sensor 112B2"
+        },
+        {
+          "ordem": 3,
+          "tag": "ns=2;s=L541_TRP541001.TRP541001.0-DPL-UIP.111B2",
+          "comprimento_m": 5.0,
+          "largura_m": 0.34,
+          "contato_ativo": false,
+          "habilitado": true,
+          "descricao": "Sensor 111B2"
+        },
+        {
+          "ordem": 4,
+          "tag": "ns=2;s=L541_TRP541001.TRP541001.0-DPL-UIP.110B2",
+          "comprimento_m": 10.2,
+          "largura_m": 0.5,
+          "contato_ativo": false,
+          "habilitado": true,
+          "descricao": "Sensor 110B2"
+        },
+        {
+          "ordem": 5,
+          "tag": "ns=2;s=L541_TRP541001.TRP541001.0-DPL-UIP.109B2",
+          "comprimento_m": 10.2,
+          "largura_m": 0.5,
+          "contato_ativo": false,
+          "habilitado": true,
+          "descricao": "Sensor 109B2"
+        },
+        {
+          "ordem": 6,
+          "tag": "ns=2;s=L541_TRP541001.TRP541001.0-DPL-UIP.108B2",
+          "comprimento_m": 10.0,
+          "largura_m": 0.5,
+          "contato_ativo": false,
+          "habilitado": true,
+          "descricao": "Sensor 108B2"
+        },
+        {
+          "ordem": 7,
+          "tag": "ns=2;s=L541_TRP541001.TRP541001.0-DPL-UIP.107B2",
+          "comprimento_m": 10.2,
+          "largura_m": 0.5,
+          "contato_ativo": false,
+          "habilitado": true,
+          "descricao": "Sensor 107B2"
+        },
+        {
+          "ordem": 8,
+          "tag": "ns=2;s=L541_TRP541001.TRP541001.0-DPL-UIP.106B2",
+          "comprimento_m": 10.2,
+          "largura_m": 0.5,
           "contato_ativo": false,
           "habilitado": true,
           "descricao": "Sensor 106B2"
         },
         {
-          "ordem": 2,
-          "tag": "ns=2;s=L512_TRP512002.TRP512001.SEGUE.DPL-ECH.105B3",
-          "comprimento_m": 2.81,
-          "largura_m": 0.4,
-          "contato_ativo": false,
-          "habilitado": true,
-          "descricao": "Sensor 105B3"
-        },
-        {
-          "ordem": 3,
-          "tag": "ns=2;s=L512_TRP512002.TRP512001.SEGUE.DPL-ECH.105B2",
-          "comprimento_m": 2.7,
-          "largura_m": 1.13,
+          "ordem": 9,
+          "tag": "ns=2;s=L541_TRP541001.TRP541001.0-DPL-UIP.105B2",
+          "comprimento_m": 10.2,
+          "largura_m": 0.5,
           "contato_ativo": false,
           "habilitado": true,
           "descricao": "Sensor 105B2"
         },
         {
-          "ordem": 4,
-          "tag": "ns=2;s=L512_TRP512002.TRP512001.SEGUE.DPL-ECH.104B2",
-          "comprimento_m": 3.26,
-          "largura_m": 0.93,
+          "ordem": 10,
+          "tag": "ns=2;s=L541_TRP541001.TRP541001.0-DPL-UIP.105B3",
+          "comprimento_m": 5.6,
+          "largura_m": 0.5,
+          "contato_ativo": false,
+          "habilitado": true,
+          "descricao": "Sensor 105B3"
+        },
+        {
+          "ordem": 11,
+          "tag": "ns=2;s=L541_TRP541001.TRP541001.0-DPL-UIP.104B2",
+          "comprimento_m": 4.7,
+          "largura_m": 0.5,
           "contato_ativo": false,
           "habilitado": true,
           "descricao": "Sensor 104B2"
         },
         {
-          "ordem": 5,
-          "tag": "ns=2;s=L512_TRP512002.TRP512001.SEGUE.DPL-ECH.103B3",
-          "comprimento_m": 6.88,
-          "largura_m": 0.93,
+          "ordem": 12,
+          "tag": "ns=2;s=L541_TRP541001.TRP541001.0-DPL-UIP.104B2",
+          "comprimento_m": 5.6,
+          "largura_m": 0.5,
           "contato_ativo": false,
           "habilitado": true,
-          "descricao": "Sensor 103B3"
+          "descricao": "Sensor 104B2"
         },
         {
-          "ordem": 6,
-          "tag": "ns=2;s=L512_TRP512002.TRP512001.SEGUE.DPL-ECH.103B2",
-          "comprimento_m": 2.73,
-          "largura_m": 0.99,
+          "ordem": 13,
+          "tag": "ns=2;s=L541_TRP541001.TRP541001.0-DPL-UIP.103B2",
+          "comprimento_m": 4.1,
+          "largura_m": 0.5,
           "contato_ativo": false,
           "habilitado": true,
           "descricao": "Sensor 103B2"
         },
         {
-          "ordem": 7,
-          "tag": "ns=2;s=L512_TRP512002.TRP512001.SEGUE.DPL-ECH.102B5",
-          "comprimento_m": 4.06,
-          "largura_m": 0.94,
+          "ordem": 14,
+          "tag": "ns=2;s=L541_TRP541001.TRP541001.0-DPL-UIP.103B2",
+          "comprimento_m": 4.75,
+          "largura_m": 0.5,
           "contato_ativo": false,
           "habilitado": true,
-          "descricao": "Sensor 102B5"
+          "descricao": "Sensor 103B2"
         },
         {
-          "ordem": 8,
-          "tag": "ns=2;s=L512_TRP512002.TRP512001.SEGUE.DPL-ECH.102B4",
-          "comprimento_m": 4.39,
-          "largura_m": 0.97,
-          "contato_ativo": false,
-          "habilitado": true,
-          "descricao": "Sensor 102B4"
-        },
-        {
-          "ordem": 9,
-          "tag": "ns=2;s=L512_TRP512002.TRP512001.SEGUE.DPL-ECH.102B3",
-          "comprimento_m": 3.7,
-          "largura_m": 0.94,
+          "ordem": 15,
+          "tag": "ns=2;s=L541_TRP541001.TRP541001.0-DPL-UIP.102B3",
+          "comprimento_m": 2.2,
+          "largura_m": 0.5,
           "contato_ativo": false,
           "habilitado": true,
           "descricao": "Sensor 102B3"
         },
         {
-          "ordem": 10,
-          "tag": "ns=2;s=L512_TRP512002.TRP512001.SEGUE.DPL-ECH.102B2",
-          "comprimento_m": 2.8,
-          "largura_m": 1.06,
+          "ordem": 16,
+          "tag": "ns=2;s=L541_TRP541001.TRP541001.0-DPL-UIP.102B2",
+          "comprimento_m": 4.9,
+          "largura_m": 0.65,
           "contato_ativo": false,
           "habilitado": true,
           "descricao": "Sensor 102B2"
         }
       ]
     },
-    "B3": {
-      "nome": "B3 - Saída Imediata (Enchedora para Pasteurizador ECH-PZ)",
-      "capacidade_area_total_m2": 26.01,
+    "B2": {
+      "nome": "B2 - Entrada Imediata (UIP-ECH)",
+      "capacidade_area_total_m2": 24.94,
       "setores": [
         {
           "ordem": 1,
-          "tag": "ns=2;s=L512_TRP512002.TRP512001.SEGUE.ECH-PZ.125B3",
-          "comprimento_m": 2.0,
-          "largura_m": 0.62,
+          "tag": "ns=2;s=L541_TRP541001.TRP541001.1-UIP-ECH.129B2",
+          "comprimento_m": 4.3,
+          "largura_m": 0.34,
           "contato_ativo": false,
           "habilitado": true,
-          "descricao": "Sensor 125B3"
+          "descricao": "Sensor 129B2"
         },
         {
           "ordem": 2,
-          "tag": "ns=2;s=L512_TRP512002.TRP512001.SEGUE.ECH-PZ.125B2",
-          "comprimento_m": 1.8,
-          "largura_m": 0.45,
+          "tag": "ns=2;s=L541_TRP541001.TRP541001.1-UIP-ECH.128B2",
+          "comprimento_m": 4.3,
+          "largura_m": 0.34,
           "contato_ativo": false,
           "habilitado": true,
-          "descricao": "Sensor 125B2"
+          "descricao": "Sensor 128B2"
         },
         {
           "ordem": 3,
-          "tag": "ns=2;s=L512_TRP512002.TRP512001.SEGUE.ECH-PZ.124B3",
-          "comprimento_m": 7.33,
-          "largura_m": 0.72,
+          "tag": "ns=2;s=L541_TRP541001.TRP541001.1-UIP-ECH.127B2",
+          "comprimento_m": 6.4,
+          "largura_m": 0.5,
           "contato_ativo": false,
           "habilitado": true,
-          "descricao": "Sensor 124B3"
+          "descricao": "Sensor 127B2"
         },
         {
           "ordem": 4,
-          "tag": "ns=2;s=L512_TRP512002.TRP512001.SEGUE.ECH-PZ.126B3",
-          "comprimento_m": 2.29,
-          "largura_m": 0.45,
-          "contato_ativo": false,
-          "habilitado": true,
-          "descricao": "Sensor 126B3"
-        },
-        {
-          "ordem": 5,
-          "tag": "ns=2;s=L512_TRP512002.TRP512001.SEGUE.ECH-PZ.126B2",
-          "comprimento_m": 3.24,
-          "largura_m": 0.45,
+          "tag": "ns=2;s=L541_TRP541001.TRP541001.1-UIP-ECH.126B2",
+          "comprimento_m": 8.3,
+          "largura_m": 0.68,
           "contato_ativo": false,
           "habilitado": true,
           "descricao": "Sensor 126B2"
         },
         {
+          "ordem": 5,
+          "tag": "ns=2;s=L541_TRP541001.TRP541001.1-UIP-ECH.125B2",
+          "comprimento_m": 6.7,
+          "largura_m": 0.68,
+          "contato_ativo": false,
+          "habilitado": true,
+          "descricao": "Sensor 125B2"
+        },
+        {
           "ordem": 6,
-          "tag": "ns=2;s=L512_TRP512002.TRP512001.SEGUE.ECH-PZ.124B2",
-          "comprimento_m": 4.27,
-          "largura_m": 0.72,
+          "tag": "ns=2;s=L541_TRP541001.TRP541001.1-UIP-ECH.124B2",
+          "comprimento_m": 7.3,
+          "largura_m": 0.68,
           "contato_ativo": false,
           "habilitado": true,
           "descricao": "Sensor 124B2"
         },
         {
           "ordem": 7,
-          "tag": "ns=2;s=L512_TRP512002.TRP512001.SEGUE.ECH-PZ.123B3",
-          "comprimento_m": 3.86,
-          "largura_m": 0.79,
-          "contato_ativo": false,
-          "habilitado": true,
-          "descricao": "Sensor 123B3"
-        },
-        {
-          "ordem": 8,
-          "tag": "ns=2;s=L512_TRP512002.TRP512001.SEGUE.ECH-PZ.123B2",
-          "comprimento_m": 3.42,
-          "largura_m": 0.79,
+          "tag": "ns=2;s=L541_TRP541001.TRP541001.1-UIP-ECH.123B2",
+          "comprimento_m": 4.4,
+          "largura_m": 0.83,
           "contato_ativo": false,
           "habilitado": true,
           "descricao": "Sensor 123B2"
-        },
-        {
-          "ordem": 9,
-          "tag": "ns=2;s=L512_TRP512002.TRP512001.SEGUE.ECH-PZ.122B2",
-          "comprimento_m": 2.12,
-          "largura_m": 0.79,
-          "contato_ativo": false,
-          "habilitado": true,
-          "descricao": "Sensor 122B2"
-        },
-        {
-          "ordem": 10,
-          "tag": "ns=2;s=L512_TRP512002.TRP512001.SEGUE.ECH-PZ.121B3",
-          "comprimento_m": 2.03,
-          "largura_m": 0.79,
-          "contato_ativo": false,
-          "habilitado": true,
-          "descricao": "Sensor 121B3"
-        },
-        {
-          "ordem": 11,
-          "tag": "ns=2;s=L512_TRP512002.TRP512001.SEGUE.ECH-PZ.121B2",
-          "comprimento_m": 2.7,
-          "largura_m": 0.63,
-          "contato_ativo": false,
-          "habilitado": true,
-          "descricao": "Sensor 121B2"
-        },
-        {
-          "ordem": 12,
-          "tag": "ns=2;s=L512_TRP512002.TRP512001.SEGUE.ECH-PZ.120B2",
-          "comprimento_m": 3.68,
-          "largura_m": 0.65,
-          "contato_ativo": false,
-          "habilitado": true,
-          "descricao": "Sensor 120B2"
         }
       ]
     },
-    "B4": {
-      "nome": "B4 - Extremo Saída (Pasteurizador para Empacotadora PZ-EPC)",
-      "capacidade_area_total_m2": 80.35,
+    "B3": {
+      "nome": "B3 - Saída Imediata (Enchedora para Pasteurizador ECH-PZ)",
+      "capacidade_area_total_m2": 33.2586,
       "setores": [
         {
           "ordem": 1,
-          "tag": "ns=2;s=L512_TRP512002.TRP512001.SEGUE.PZ-EPC.158B2",
-          "comprimento_m": 3.98,
-          "largura_m": 0.79,
-          "contato_ativo": false,
-          "habilitado": true,
-          "descricao": "Sensor 158B2"
-        },
-        {
-          "ordem": 2,
-          "tag": "ns=2;s=L512_TRP512002.TRP512001.SEGUE.PZ-EPC.157B2",
-          "comprimento_m": 2.49,
-          "largura_m": 0.79,
-          "contato_ativo": false,
-          "habilitado": true,
-          "descricao": "Sensor 157B2"
-        },
-        {
-          "ordem": 3,
-          "tag": "ns=2;s=L512_TRP512002.TRP512001.SEGUE.PZ-EPC.156B3",
-          "comprimento_m": 2.98,
-          "largura_m": 0.79,
-          "contato_ativo": false,
-          "habilitado": true,
-          "descricao": "Sensor 156B3"
-        },
-        {
-          "ordem": 4,
-          "tag": "ns=2;s=L512_TRP512002.TRP512001.SEGUE.PZ-EPC.156B2",
-          "comprimento_m": 4.15,
-          "largura_m": 0.75,
-          "contato_ativo": false,
-          "habilitado": true,
-          "descricao": "Sensor 156B2"
-        },
-        {
-          "ordem": 5,
-          "tag": "ns=2;s=L512_TRP512002.TRP512001.SEGUE.PZ-EPC.155B3",
-          "comprimento_m": 3.92,
-          "largura_m": 0.75,
-          "contato_ativo": false,
-          "habilitado": true,
-          "descricao": "Sensor 155B3"
-        },
-        {
-          "ordem": 6,
-          "tag": "ns=2;s=L512_TRP512002.TRP512001.SEGUE.PZ-EPC.155B2",
-          "comprimento_m": 4.28,
-          "largura_m": 0.82,
-          "contato_ativo": false,
-          "habilitado": true,
-          "descricao": "Sensor 155B2"
-        },
-        {
-          "ordem": 7,
-          "tag": "ns=2;s=L512_TRP512002.TRP512001.SEGUE.PZ-EPC.154B3",
-          "comprimento_m": 3.34,
-          "largura_m": 0.79,
-          "contato_ativo": false,
-          "habilitado": true,
-          "descricao": "Sensor 154B3"
-        },
-        {
-          "ordem": 8,
-          "tag": "ns=2;s=L512_TRP512002.TRP512001.SEGUE.PZ-EPC.154B2",
-          "comprimento_m": 4.15,
-          "largura_m": 0.68,
-          "contato_ativo": false,
-          "habilitado": true,
-          "descricao": "Sensor 154B2"
-        },
-        {
-          "ordem": 9,
-          "tag": "ns=2;s=L512_TRP512002.TRP512001.SEGUE.PZ-EPC.153B3",
-          "comprimento_m": 3.33,
-          "largura_m": 0.45,
-          "contato_ativo": false,
-          "habilitado": true,
-          "descricao": "Sensor 153B3"
-        },
-        {
-          "ordem": 10,
-          "tag": "ns=2;s=L512_TRP512002.TRP512001.SEGUE.PZ-EPC.153B2",
-          "comprimento_m": 3.21,
-          "largura_m": 0.45,
-          "contato_ativo": false,
-          "habilitado": true,
-          "descricao": "Sensor 153B2"
-        },
-        {
-          "ordem": 11,
-          "tag": "ns=2;s=L512_TRP512002.TRP512001.SEGUE.PZ-EPC.152B2",
-          "comprimento_m": 6.39,
-          "largura_m": 0.45,
-          "contato_ativo": false,
-          "habilitado": true,
-          "descricao": "Sensor 152B2"
-        },
-        {
-          "ordem": 12,
-          "tag": "ns=2;s=L512_TRP512002.TRP512001.SEGUE.PZ-EPC.151B3",
-          "comprimento_m": 3.88,
-          "largura_m": 0.45,
-          "contato_ativo": false,
-          "habilitado": true,
-          "descricao": "Sensor 151B3"
-        },
-        {
-          "ordem": 13,
-          "tag": "ns=2;s=L512_TRP512002.TRP512001.SEGUE.PZ-EPC.151B2",
-          "comprimento_m": 4.34,
-          "largura_m": 0.45,
-          "contato_ativo": false,
-          "habilitado": true,
-          "descricao": "Sensor 151B2"
-        },
-        {
-          "ordem": 14,
-          "tag": "ns=2;s=L512_TRP512002.TRP512001.SEGUE.PZ-EPC.150B3",
-          "comprimento_m": 3.68,
-          "largura_m": 0.45,
-          "contato_ativo": false,
-          "habilitado": true,
-          "descricao": "Sensor 150B3"
-        },
-        {
-          "ordem": 15,
-          "tag": "ns=2;s=L512_TRP512002.TRP512001.SEGUE.PZ-EPC.150B2",
-          "comprimento_m": 3.99,
-          "largura_m": 0.97,
+          "tag": "ns=2;s=L541_TRP541001.TRP541001.2-ECH-PZ.150B2",
+          "comprimento_m": 1.6,
+          "largura_m": 0.5,
           "contato_ativo": false,
           "habilitado": true,
           "descricao": "Sensor 150B2"
         },
         {
-          "ordem": 16,
-          "tag": "ns=2;s=L512_TRP512002.TRP512001.SEGUE.PZ-EPC.138B2",
-          "comprimento_m": 3.14,
-          "largura_m": 0.45,
+          "ordem": 2,
+          "tag": "ns=2;s=L541_TRP541001.TRP541001.2-ECH-PZ.149B2",
+          "comprimento_m": 7.5,
+          "largura_m": 0.5,
           "contato_ativo": false,
           "habilitado": true,
-          "descricao": "Sensor 138B2"
+          "descricao": "Sensor 149B2"
         },
         {
-          "ordem": 17,
-          "tag": "ns=2;s=L512_TRP512002.TRP512001.SEGUE.PZ-EPC.137B2",
-          "comprimento_m": 3.89,
-          "largura_m": 1.1,
+          "ordem": 3,
+          "tag": "ns=2;s=L541_TRP541001.TRP541001.2-ECH-PZ.148B2",
+          "comprimento_m": 7.4,
+          "largura_m": 0.5,
           "contato_ativo": false,
           "habilitado": true,
-          "descricao": "Sensor 137B2"
+          "descricao": "Sensor 148B2"
         },
         {
-          "ordem": 18,
-          "tag": "ns=2;s=L512_TRP512002.TRP512001.SEGUE.PZ-EPC.136B2",
-          "comprimento_m": 6.0,
-          "largura_m": 0.78,
+          "ordem": 4,
+          "tag": "ns=2;s=L541_TRP541001.TRP541001.2-ECH-PZ.144B3",
+          "comprimento_m": 7.15,
+          "largura_m": 0.5,
           "contato_ativo": false,
           "habilitado": true,
-          "descricao": "Sensor 136B2"
+          "descricao": "Sensor 144B3"
         },
         {
-          "ordem": 19,
-          "tag": "ns=2;s=L512_TRP512002.TRP512001.SEGUE.PZ-EPC.135B3",
-          "comprimento_m": 3.3,
-          "largura_m": 0.78,
+          "ordem": 5,
+          "tag": "ns=2;s=L541_TRP541001.TRP541001.2-ECH-PZ.147B2",
+          "comprimento_m": 1.6,
+          "largura_m": 0.5,
           "contato_ativo": false,
           "habilitado": true,
-          "descricao": "Sensor 135B3"
+          "descricao": "Sensor 147B2"
         },
         {
-          "ordem": 20,
-          "tag": "ns=2;s=L512_TRP512002.TRP512001.SEGUE.PZ-EPC.135B2",
-          "comprimento_m": 3.25,
-          "largura_m": 0.78,
+          "ordem": 6,
+          "tag": "ns=2;s=L541_TRP541001.TRP541001.2-ECH-PZ.146B2",
+          "comprimento_m": 6.9,
+          "largura_m": 0.5,
           "contato_ativo": false,
           "habilitado": true,
-          "descricao": "Sensor 135B2"
+          "descricao": "Sensor 146B2"
         },
         {
-          "ordem": 21,
-          "tag": "ns=2;s=L512_TRP512002.TRP512001.SEGUE.PZ-EPC.134B3",
-          "comprimento_m": 2.97,
-          "largura_m": 0.8,
+          "ordem": 7,
+          "tag": "ns=2;s=L541_TRP541001.TRP541001.2-ECH-PZ.145B2",
+          "comprimento_m": 8.0,
+          "largura_m": 0.5,
           "contato_ativo": false,
           "habilitado": true,
-          "descricao": "Sensor 134B3"
+          "descricao": "Sensor 145B2"
         },
         {
-          "ordem": 22,
-          "tag": "ns=2;s=L512_TRP512002.TRP512001.SEGUE.PZ-EPC.134B2",
-          "comprimento_m": 3.88,
-          "largura_m": 0.8,
+          "ordem": 8,
+          "tag": "ns=2;s=L541_TRP541001.TRP541001.2-ECH-PZ.144B2",
+          "comprimento_m": 7.3,
+          "largura_m": 0.5,
           "contato_ativo": false,
           "habilitado": true,
-          "descricao": "Sensor 134B2"
+          "descricao": "Sensor 144B2"
         },
         {
-          "ordem": 23,
-          "tag": "ns=2;s=L512_TRP512002.TRP512001.SEGUE.PZ-EPC.133B3",
-          "comprimento_m": 1.5,
-          "largura_m": 0.79,
+          "ordem": 9,
+          "tag": "ns=2;s=L541_TRP541001.TRP541001.2-ECH-PZ.143B2",
+          "comprimento_m": 6.8,
+          "largura_m": 0.68,
           "contato_ativo": false,
           "habilitado": true,
-          "descricao": "Sensor 133B3"
+          "descricao": "Sensor 143B2"
         },
         {
-          "ordem": 24,
-          "tag": "ns=2;s=L512_TRP512002.TRP512001.SEGUE.PZ-EPC.133B2",
-          "comprimento_m": 2.05,
-          "largura_m": 0.79,
+          "ordem": 10,
+          "tag": "ns=2;s=L541_TRP541001.TRP541001.2-ECH-PZ.142B2",
+          "comprimento_m": 7.22,
+          "largura_m": 0.68,
           "contato_ativo": false,
           "habilitado": true,
-          "descricao": "Sensor 133B2"
+          "descricao": "Sensor 142B2"
+        }
+      ]
+    },
+    "B4": {
+      "nome": "B4 - Extremo Saída (Pasteurizador para Rotuladoras PZ-RT1/RT2)",
+      "capacidade_area_total_m2": 33.504,
+      "setores": [
+        {
+          "ordem": 1,
+          "tag": "ns=2;s=L541_TRP541001.TRP541001.4-PZ-RT1.175B2",
+          "comprimento_m": 3.2,
+          "largura_m": 0.34,
+          "contato_ativo": false,
+          "habilitado": true,
+          "descricao": "Sensor 175B2"
         },
         {
-          "ordem": 25,
-          "tag": "ns=2;s=L512_TRP512002.TRP512001.SEGUE.PZ-EPC.132B2",
-          "comprimento_m": 6.0,
-          "largura_m": 0.78,
+          "ordem": 2,
+          "tag": "ns=2;s=L541_TRP541001.TRP541001.4-PZ-RT1.174B2",
+          "comprimento_m": 2.5,
+          "largura_m": 0.34,
           "contato_ativo": false,
           "habilitado": true,
-          "descricao": "Sensor 132B2"
+          "descricao": "Sensor 174B2"
         },
         {
-          "ordem": 26,
-          "tag": "ns=2;s=L512_TRP512002.TRP512001.SEGUE.PZ-EPC.131B3",
-          "comprimento_m": 3.3,
-          "largura_m": 0.78,
+          "ordem": 3,
+          "tag": "ns=2;s=L541_TRP541001.TRP541001.4-PZ-RT2.165B2",
+          "comprimento_m": 3.2,
+          "largura_m": 0.34,
           "contato_ativo": false,
           "habilitado": true,
-          "descricao": "Sensor 131B3"
+          "descricao": "Sensor 165B2"
         },
         {
-          "ordem": 27,
-          "tag": "ns=2;s=L512_TRP512002.TRP512001.SEGUE.PZ-EPC.131B2",
-          "comprimento_m": 3.18,
-          "largura_m": 0.78,
+          "ordem": 4,
+          "tag": "ns=2;s=L541_TRP541001.TRP541001.4-PZ-RT2.164B2",
+          "comprimento_m": 3.5,
+          "largura_m": 0.34,
           "contato_ativo": false,
           "habilitado": true,
-          "descricao": "Sensor 131B2"
+          "descricao": "Sensor 164B2"
         },
         {
-          "ordem": 28,
-          "tag": "ns=2;s=L512_TRP512002.TRP512001.SEGUE.PZ-EPC.130B3",
-          "comprimento_m": 4.26,
-          "largura_m": 0.8,
+          "ordem": 5,
+          "tag": "ns=2;s=L541_TRP541001.TRP541001.4-PZ-RT1.163B2",
+          "comprimento_m": 6.4,
+          "largura_m": 0.68,
           "contato_ativo": false,
           "habilitado": true,
-          "descricao": "Sensor 130B3"
+          "descricao": "Sensor 163B2"
         },
         {
-          "ordem": 29,
-          "tag": "ns=2;s=L512_TRP512002.TRP512001.SEGUE.PZ-EPC.130B2",
-          "comprimento_m": 3.88,
-          "largura_m": 0.8,
+          "ordem": 6,
+          "tag": "ns=2;s=L541_TRP541001.TRP541001.4-PZ-RT1.163B2",
+          "comprimento_m": 7.7,
+          "largura_m": 0.68,
           "contato_ativo": false,
           "habilitado": true,
-          "descricao": "Sensor 130B2"
+          "descricao": "Sensor 163B2"
         },
         {
-          "ordem": 30,
-          "tag": "ns=2;s=L512_TRP512002.TRP512001.SEGUE.PZ-EPC.129B3",
-          "comprimento_m": 1.5,
-          "largura_m": 0.79,
+          "ordem": 7,
+          "tag": "ns=2;s=L541_TRP541001.TRP541001.4-PZ-RT1.157B2",
+          "comprimento_m": 7.3,
+          "largura_m": 0.5,
           "contato_ativo": false,
           "habilitado": true,
-          "descricao": "Sensor 129B3"
+          "descricao": "Sensor 157B2"
         },
         {
-          "ordem": 31,
-          "tag": "ns=2;s=L512_TRP512002.TRP512001.SEGUE.PZ-EPC.129B2",
-          "comprimento_m": 2.05,
-          "largura_m": 0.79,
+          "ordem": 8,
+          "tag": "ns=2;s=L541_TRP541001.TRP541001.4-PZ-RT1.156B2",
+          "comprimento_m": 7.4,
+          "largura_m": 0.5,
           "contato_ativo": false,
           "habilitado": true,
-          "descricao": "Sensor 129B2"
+          "descricao": "Sensor 156B2"
+        },
+        {
+          "ordem": 9,
+          "tag": "ns=2;s=L541_TRP541001.TRP541001.4-PZ-RT1.155B2",
+          "comprimento_m": 4.1,
+          "largura_m": 0.5,
+          "contato_ativo": false,
+          "habilitado": true,
+          "descricao": "Sensor 155B2"
+        },
+        {
+          "ordem": 10,
+          "tag": "ns=2;s=L541_TRP541001.TRP541001.4-PZ-RT1.161B2",
+          "comprimento_m": 7.3,
+          "largura_m": 0.5,
+          "contato_ativo": false,
+          "habilitado": true,
+          "descricao": "Sensor 161B2"
+        },
+        {
+          "ordem": 11,
+          "tag": "ns=2;s=L541_TRP541001.TRP541001.4-PZ-RT1.160B2",
+          "comprimento_m": 7.4,
+          "largura_m": 0.5,
+          "contato_ativo": false,
+          "habilitado": true,
+          "descricao": "Sensor 160B2"
+        },
+        {
+          "ordem": 12,
+          "tag": "ns=2;s=L541_TRP541001.TRP541001.4-PZ-RT1.159B2",
+          "comprimento_m": 5.9,
+          "largura_m": 0.5,
+          "contato_ativo": false,
+          "habilitado": true,
+          "descricao": "Sensor 159B2"
         }
       ]
     }
@@ -548,10 +478,10 @@
     "tempo_rampa_subida_s": 30.0,
     "tempo_rampa_descida_s": 10.0,
     "banda_morta_cph": 100.0,
-    "fator_sprint": 1.050011,
-    "velocidade_sprint_cph": 94501.0,
-    "margem_sprint_b2_liga": 15.83,
-    "margem_sprint_b2_desliga": 2.0,
+    "fator_sprint": 1.0,
+    "velocidade_sprint_cph": 60000.0,
+    "margem_sprint_b2_liga": 7.63,
+    "margem_sprint_b2_desliga": 3.63,
     "tempo_minimo_sprint_s": 60.0,
     "alpha_ewma": 0.35,
     "habilitar_modulacao_profunda": true,
@@ -563,13 +493,13 @@
   },
   "telemetria_influx": {
     "habilitado": true,
-    "influx_url": "http://10.46.12.167:8086",
+    "influx_url": "http://10.50.20.40:8086",
     "database": "soda",
     "bucket": "soda",
     "org": "ABinbev",
-    "measurement_destino": "equatorial_512_v4",
-    "measurement_medidor": "equatorial_512_v4_medidor",
-    "velocidade_quando_trava_acionada": 18000.0,
+    "measurement_destino": "itapissuma_541_v4",
+    "measurement_medidor": "itapissuma_541_v4_medidor",
+    "velocidade_quando_trava_acionada": 23000.0,
     "sinal_trava_aberta": 0,
     "usuario": "",
     "senha": "",

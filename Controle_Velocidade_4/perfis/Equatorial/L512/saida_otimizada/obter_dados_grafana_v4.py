@@ -6,7 +6,7 @@ Conecta na API do Grafana (proxy InfluxDB), extrai as séries temporais da linha
 reconstrói o DataFrame no formato tabular wide padronizado (com Timestamp) e salva
 o arquivo CSV no formato exato esperado pelo otimizador matemático (CMA-ES).
 
-Gerado automaticamente pelo modelo V4 em: 2026-12-04 18:12:42
+Gerado automaticamente pelo modelo V4 em: 2026-12-06 08:50:28
 Linha Alvo: 512 | Measurement: equatorial_512 | Bucket: Segue
 """
 

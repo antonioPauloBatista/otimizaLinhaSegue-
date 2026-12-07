@@ -19,33 +19,48 @@ def rampa_trapezoidal(x, a, b, c, d):
     return 0.0
 
 class ControladorVelocidadeV4:
-    def __init__(self, velocidade_nominal=90000, v_atual_inicial=None, 
+    def __init__(self, velocidade_nominal=60000, v_atual_inicial=None, 
                  tempo_rampa_subida_s=30.0,
                  tempo_rampa_descida_s=10.0,
                  max_rampa=None, max_rampa_subida=None, max_rampa_descida=None,
                  pct_rampa_subida=None, pct_rampa_descida=None,
                  banda_morta_cph=300.0,
                  fator_sprint=None,
-                 margem_sprint_b2_liga=15.0,
-                 margem_sprint_b2_desliga=8.7,
+                 velocidade_sprint_cph=None,
+                 margem_sprint_b2_liga=7.63,
+                 margem_sprint_b2_desliga=3.63,
                  tempo_minimo_sprint_s=0.0,
                  alpha_ewma=None,
-                 min_mod=None):
+                 min_mod=None,
+                 min_mod_profundo=None,
+                 habilitar_modulacao_profunda=True,
+                 limiar_b3_ativacao_profunda=None):
         # A velocidade de referência para o tempo de rampa mecânica é a Velocidade Máxima Nominal (vel_nom).
         # Conforme diretriz de automação e segurança: NUNCA se utiliza a sobremarcha/sprint como base da rampa.
         self.vel_nom = float(velocidade_nominal)
-        self.tem_b1 = bool(False)
-        self.b1_lim = float(None) if self.tem_b1 and None is not None else None
-        self.b2_lim = 28.35
-        self.b3_lim = 73.66
-        self.b4_lim = 90.00
-        self.rampa_b2 = 19.45
-        self.rampa_b3 = 17.28
-        self.antecip_b1 = float(None) if self.tem_b1 and None is not None else None
-        self.antecip_b4 = 6.22
-        self.min_mod = float(min_mod) if min_mod is not None else 0.900
-        self.peso_retomada = 0.138
-        self.fator_sprint = float(fator_sprint) if fator_sprint is not None else float(1.050)
+        self.tem_b1 = bool(True)
+        self.b1_lim = float(23.69) if self.tem_b1 and 23.69 is not None else None
+        self.b2_lim = 25.00
+        self.b3_lim = 85.45
+        self.b4_lim = 91.59
+        self.rampa_b2 = 15.89
+        self.rampa_b3 = 20.00
+        self.antecip_b1 = float(5.00) if self.tem_b1 and 5.00 is not None else None
+        self.antecip_b4 = 15.00
+        self.min_mod = float(min_mod) if min_mod is not None else 0.850
+        self.min_mod_profundo = float(min_mod_profundo) if min_mod_profundo is not None else 0.722
+        self.habilitar_modulacao_profunda = bool(habilitar_modulacao_profunda)
+        self.limiar_b3_profundo = float(limiar_b3_ativacao_profunda) if limiar_b3_ativacao_profunda is not None else max(75.0, self.b3_lim)
+        self.peso_retomada = 0.100
+        if velocidade_sprint_cph is not None and float(velocidade_sprint_cph) > 0:
+            self.velocidade_sprint_cph = float(velocidade_sprint_cph)
+            self.fator_sprint = self.velocidade_sprint_cph / float(self.vel_nom)
+        elif fator_sprint is not None:
+            self.fator_sprint = float(fator_sprint)
+            self.velocidade_sprint_cph = float(self.vel_nom) * self.fator_sprint
+        else:
+            self.fator_sprint = float(1.000000)
+            self.velocidade_sprint_cph = float(self.vel_nom) * self.fator_sprint
         self.margem_sprint_b2_liga = float(margem_sprint_b2_liga)
         self.margem_sprint_b2_desliga = float(margem_sprint_b2_desliga)
         self.tempo_minimo_sprint_s = float(tempo_minimo_sprint_s)
@@ -290,8 +305,10 @@ class ControladorVelocidadeV4:
 
         # 3. Lógica Fuzzy Takagi-Sugeno
         v_nom = self.vel_nom
-        v_sprint = self.vel_nom * self.fator_sprint
-        v_reduz = self.vel_nom * self.min_mod
+        v_sprint = getattr(self, "velocidade_sprint_cph", self.vel_nom * self.fator_sprint)
+        v_reduz_leve = self.vel_nom * self.min_mod
+        v_reduz_profundo = self.vel_nom * self.min_mod_profundo
+        v_reduz = v_reduz_leve
 
         b2_baixo  = rampa_trapezoidal(self.b2_f, -1, 0, self.b2_lim - self.rampa_b2, self.b2_lim)
         b2_normal = rampa_trapezoidal(self.b2_f, self.b2_lim - self.rampa_b2, self.b2_lim, 100, 101)
@@ -327,14 +344,31 @@ class ControladorVelocidadeV4:
             w_saida_cheia = b3_alto * urgencia_b3 * (1.0 - self.peso_retomada * mu_acelerando)
             w_retomada = b3_alto * (self.peso_retomada * mu_acelerando)
 
+        # ESTÁGIO 2: MODULAÇÃO PROFUNDA / BALANÇO DE MASSA ATIVO (Gargalo Severo de Jusante)
+        # Atua exclusivamente quando B3 está crítico (>= limiar_b3_profundo) E
+        # a máquina jusante está lenta (v_out < 0.70 * v_nom) ou B3 acumula perigosamente (>= 85%).
+        w_mod_profunda = 0.0
+        if self.habilitar_modulacao_profunda and self.b3_f >= self.limiar_b3_profundo:
+            mu_b3_critico = rampa_trapezoidal(self.b3_f, self.limiar_b3_profundo, min(95.0, self.limiar_b3_profundo + 10.0), 100.0, 101.0)
+            mu_saida_lenta = max(0.0, min(1.0, (0.70 * v_nom - v_out) / (0.20 * v_nom))) if v_out < 0.70 * v_nom else 0.0
+            if self.b3_f >= 85.0:
+                urgencia_profunda = max(mu_saida_lenta, min(1.0, (self.b3_f - 85.0) / 10.0))
+            else:
+                urgencia_profunda = mu_saida_lenta
+            w_mod_profunda = mu_b3_critico * urgencia_profunda * (1.0 - self.peso_retomada * mu_acelerando)
+
+        # Estágio 1 atua no peso restante de saída:
+        w_saida_leve = max(0.0, w_saida_cheia - w_mod_profunda)
+
         # Regra Feedforward B4 acoplada ao Pasteurizador:
         # B4 fica depois do Pasteurizador. Se o Pasteurizador não desacelerou ou B3 está com folga, B4 não estrangula a Enchedora.
         w_ff_b4 = b4_alerta * deficit_escoamento_saida if self.b3_f < 75.0 else b4_alerta
 
         # Condição de Sprint / Sobrevelocidade com Histerese e Anti-Hunting (desacoplada de v_in):
-        # 1. Limiares dinâmicos vinculados à calibração de b2_lim e b3_lim:
-        b2_liga = min(60.0, max(38.0, self.b2_lim + self.margem_sprint_b2_liga))
-        b2_desliga = max(28.0, self.b2_lim + self.margem_sprint_b2_desliga)
+        # 1. Limiares dinâmicos vinculados à calibração de b2_lim e b3_lim (sem piso fixo hardcoded):
+        # Garante apenas piso físico de segurança acima de b2_lim (+2%) e banda morta mínima anti-hunting (+4%).
+        b2_desliga = min(56.0, max(self.b2_lim + 2.0, self.b2_lim + self.margem_sprint_b2_desliga))
+        b2_liga = min(60.0, max(b2_desliga + 4.0, self.b2_lim + self.margem_sprint_b2_liga))
         b3_liga = max(50.0, self.b3_lim - 8.0)
         b3_desliga = min(80.0, self.b3_lim - 1.0)
 
@@ -393,26 +427,31 @@ class ControladorVelocidadeV4:
         w_sprint = 1.0 if self.sprint_ativo else 0.0
         w_normal = min(b2_normal, b3_normal) * (1.0 - w_sprint)
 
-        num = (b2_baixo * v_reduz) + (w_saida_cheia * v_reduz) + (w_retomada * v_nom) + (w_ff_b4 * v_reduz) + (w_normal * v_nom) + (w_sprint * v_sprint)
-        den = b2_baixo + w_saida_cheia + w_retomada + w_ff_b4 + w_normal + w_sprint
+        num = (b2_baixo * v_reduz_leve) + (w_saida_leve * v_reduz_leve) + (w_mod_profunda * v_reduz_profundo) + (w_retomada * v_nom) + (w_ff_b4 * v_reduz_leve) + (w_normal * v_nom) + (w_sprint * v_sprint)
+        den = b2_baixo + w_saida_leve + w_mod_profunda + w_retomada + w_ff_b4 + w_normal + w_sprint
         if self.tem_b1 and b1_alerta > 0.0:
-            num += (b1_alerta * v_reduz)
+            num += (b1_alerta * v_reduz_leve)
             den += b1_alerta
 
         v_alvo = v_nom if den == 0 else num / den
         v_teto_sprint = v_nom if trava_sprint_bloqueado else v_sprint
-        v_alvo = max(v_reduz, min(v_teto_sprint, v_alvo))
+        v_piso_efetivo = (
+            min(v_reduz_leve, v_reduz_profundo)
+            if (self.habilitar_modulacao_profunda and w_mod_profunda > 0.01)
+            else v_reduz_leve
+        )
+        v_alvo = max(v_piso_efetivo, min(v_teto_sprint, v_alvo))
 
         # 4. Limitador de Rampa Mecânica (Slew Rate) com Banda Morta na Entrada (sem congelamento assintótico)
         v_ant = self.v_atual
         if self.v_atual <= 0.0:
-            self.v_atual = min(v_alvo, v_reduz)
+            self.v_atual = min(v_alvo, v_piso_efetivo)
             self.v_alvo_estabilizado = self.v_atual
         else:
             if self.v_alvo_estabilizado is None:
                 self.v_alvo_estabilizado = v_alvo
             else:
-                if abs(v_alvo - self.v_alvo_estabilizado) >= self.banda_morta or v_alvo >= v_nom - 1.0 or v_alvo <= v_reduz + 1.0 or mu_acelerando > 0.0:
+                if abs(v_alvo - self.v_alvo_estabilizado) >= self.banda_morta or v_alvo >= v_nom - 1.0 or v_alvo <= v_piso_efetivo + 1.0 or mu_acelerando > 0.0:
                     self.v_alvo_estabilizado = v_alvo
 
             alvo_execucao = self.v_alvo_estabilizado
@@ -446,7 +485,9 @@ class ControladorVelocidadeV4:
             m_id = 0   # NORMAL_FULL
         else:
             # Modulação ativa abaixo da nominal
-            if self.b2_f < self.b2_lim and self.b3_f > self.b3_lim:
+            if self.habilitar_modulacao_profunda and w_mod_profunda > 0.05 and v_final <= v_reduz_leve + 500.0:
+                m_id = 26  # GARGALO_CRITICO_JUSANTE_ESTAGIO2
+            elif self.b2_f < self.b2_lim and self.b3_f > self.b3_lim:
                 m_id = 30  # CONFLITO_ENTRADA_SAIDA
             elif self.b3_f > self.b3_lim and trend_vout > 20.0 and self.b3_f <= 80.0:
                 m_id = 25  # RETOMADA_ACELERANDO_SAIDA

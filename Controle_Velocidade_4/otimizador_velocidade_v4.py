@@ -865,7 +865,7 @@ melhores_params, melhor_score, hist_scores = cma_es(
     func=obj_cma,
     x0=x_inicial,
     sigma0=1.8,
-    max_iter=120
+    max_iter=150
 )
 
 # Execução final com os melhores parâmetros

@@ -305,27 +305,53 @@ class MedidorGanhoContinuoV4:
                     vin_pre, vout_pre, st_pre = v_in, v_out, st_cod
 
                 st_ef = st_cod if (st_cod in (8, 16, 1024) or (st_cod & 1024)) else st_pre
-                if (st_ef == 1024) or (st_ef & 1024):
+                em_zona_critica_ini = (
+                    (b2_pre <= self.b2_lim or b2 <= self.b2_lim)
+                    or (b3_pre >= self.b3_lim or b3 >= self.b3_lim)
+                )
+                bloqueio_jusante_ini = (
+                    (vout_ativo and vout_pre <= 1000.0 and v_out <= 1000.0)
+                    or (b4_ativo and (b4_pre >= self.lim_b4 or b4 >= self.lim_b4))
+                )
+                bloqueio_montante_ini = (
+                    (vin_ativo and vin_pre <= 1000.0 and v_in <= 1000.0)
+                    or (b1_ativo and (b1_pre <= self.lim_b1 or b1 <= self.lim_b1))
+                )
+                if bloqueio_jusante_ini or bloqueio_montante_ini:
                     evitavel = False
-                elif (vout_ativo and vout_pre <= 1000.0 and v_out <= 1000.0) or (b4_ativo and (b4_pre >= self.lim_b4 or b4 >= self.lim_b4)):
-                    evitavel = False
-                elif (vin_ativo and vin_pre <= 1000.0 and v_in <= 1000.0) or (b1_ativo and (b1_pre <= self.lim_b1 or b1 <= self.lim_b1)):
-                    evitavel = False
-                elif (st_ef in (8, 16)) or (st_ef & 8) or (st_ef & 16) or (b3_pre >= self.b3_lim or b3 >= self.b3_lim) or (b2_pre <= self.b2_lim or b2 <= self.b2_lim) or (v_pre_med >= 0.75 * self.vel_nom):
+                elif (st_ef == 1024) or (st_ef & 1024):
+                    # Colapso/falha seca em buffer crítico (B2 vazio ou B3 cheio) sem parada externa é evitável;
+                    # falha mecânica com buffers saudáveis continua sendo descartada como externa.
+                    evitavel = em_zona_critica_ini
+                elif (st_ef in (8, 16)) or (st_ef & 8) or (st_ef & 16) or em_zona_critica_ini or (v_pre_med >= 0.75 * self.vel_nom):
                     evitavel = True
                 else:
                     evitavel = False
 
-                self._ev_atual = {"duracao_s": dt_s, "evitavel": evitavel, "gf_perdidas": gf_perdida}
+                self._ev_atual = {
+                    "duracao_s": dt_s,
+                    "evitavel": evitavel,
+                    "gf_perdidas": gf_perdida,
+                    "buffer_critico_ini": em_zona_critica_ini,
+                }
             else:
                 ev = self._ev_atual
                 ev["duracao_s"] += dt_s
                 ev["gf_perdidas"] += gf_perdida
-                if (st_cod == 1024) or (st_cod & 1024):
+                em_zona_agora = ev.get("buffer_critico_ini", False) or (b2 <= self.b2_lim) or (b3 >= self.b3_lim)
+                bloqueio_jusante_mid = (
+                    (b4_ativo and b4 >= self.lim_b4)
+                    or (not b4_ativo and vout_ativo and v_out <= 1000.0)
+                )
+                bloqueio_montante_mid = (
+                    (vin_ativo and v_in <= 1000.0)
+                    or (b1_ativo and b1 <= self.lim_b1)
+                )
+                if ((st_cod == 1024) or (st_cod & 1024)) and not em_zona_agora:
                     ev["evitavel"] = False
-                elif ev["evitavel"] and ((vout_ativo and v_out <= 1000.0) or (b4_ativo and b4 >= self.lim_b4)):
+                elif ev["evitavel"] and bloqueio_jusante_mid:
                     ev["evitavel"] = False
-                elif ev["evitavel"] and ((vin_ativo and v_in <= 1000.0) or (b1_ativo and b1 <= self.lim_b1)):
+                elif ev["evitavel"] and bloqueio_montante_mid:
                     ev["evitavel"] = False
         else:
             if self._em_parada and self._ev_atual is not None:
@@ -344,6 +370,20 @@ class MedidorGanhoContinuoV4:
                 "v_in": v_in, "v_out": v_out, "st": st_cod,
             })
 
+    def _encerrar_episodio_zona(self, zona: str, ep: Optional[Dict[str, Any]], apenas_se_falhou: bool = False):
+        """Contabiliza defesa ou falha ao sair de zona crítica; sob falha_mec externa só fecha se já falhou dentro da zona."""
+        if ep is not None and not ep["externo"]:
+            if ep["falhou"]:
+                if zona == "b2":
+                    self.falhas_zona_b2 += 1
+                else:
+                    self.falhas_zona_b3 += 1
+            elif not apenas_se_falhou:
+                if zona == "b2":
+                    self.defesas_sucesso_b2 += 1
+                else:
+                    self.defesas_sucesso_b3 += 1
+
     def _processar_zona_critica(
         self,
         v_atual: float,
@@ -361,59 +401,59 @@ class MedidorGanhoContinuoV4:
         b4_ativo = self._b4_max > 1.0
         trava_fechada = (trava_int == 1)
 
+        vout_pre = self._janela_pre[-1]["v_out"] if self._janela_pre else v_out
+        b4_pre = self._janela_pre[-1]["b4"] if self._janela_pre else b4
+        bloqueio_jusante_ini = (
+            (b4_ativo and b4_pre >= self.lim_b4)
+            or (not b4_ativo and vout_ativo and vout_pre <= 1000.0)
+        )
+        bloqueio_jusante_mid = (
+            (b4_ativo and b4 >= self.lim_b4)
+            or (not b4_ativo and vout_ativo and v_out <= 1000.0)
+        )
+
         # 1. Zona crítica de entrada B2 (<= b2_lim), ignorando faltas externas a montante/jusante
-        if falha_mec:
-            self._em_zona_b2 = False
-            self._ep_b2 = None
-        elif b2 <= self.b2_lim:
+        if b2 <= self.b2_lim:
             if not self._em_zona_b2:
                 vin_pre = self._janela_pre[-1]["v_in"] if self._janela_pre else v_in
-                vout_pre = self._janela_pre[-1]["v_out"] if self._janela_pre else v_out
-                b4_pre = self._janela_pre[-1]["b4"] if self._janela_pre else b4
-                ext_b2 = (vin_ativo and vin_pre <= 1000.0 and v_in <= 1000.0) or (vout_ativo and vout_pre <= 1000.0) or (b4_ativo and b4_pre >= self.lim_b4)
+                ext_b2 = (vin_ativo and vin_pre <= 1000.0 and v_in <= 1000.0) or bloqueio_jusante_ini
                 self._em_zona_b2 = True
                 self._ep_b2 = {
                     "externo": ext_b2,
                     "falhou": False,
                 }
             ep2 = self._ep_b2
-            if (vin_ativo and v_in <= 1000.0) or (vout_ativo and v_out <= 1000.0) or (b4_ativo and b4 >= self.lim_b4):
+            if (vin_ativo and v_in <= 1000.0) or bloqueio_jusante_mid:
                 ep2["externo"] = True
-            if trava_fechada or (st_cod == 8) or bool(st_cod & 8) or (v_atual <= self.limiar_rastejo_cph):
+            if trava_fechada or (st_cod == 8) or bool(st_cod & 8) or falha_mec or (v_atual <= self.limiar_rastejo_cph):
                 ep2["falhou"] = True
-        elif self._em_zona_b2 and self._ep_b2 is not None:
-            ep2 = self._ep_b2
-            if not ep2["externo"]:
-                if ep2["falhou"]:
-                    self.falhas_zona_b2 += 1
-                else:
-                    self.defesas_sucesso_b2 += 1
+        elif falha_mec:
+            if self._em_zona_b2:
+                self._encerrar_episodio_zona("b2", self._ep_b2, apenas_se_falhou=True)
+            self._em_zona_b2 = False
+            self._ep_b2 = None
+        elif self._em_zona_b2:
+            self._encerrar_episodio_zona("b2", self._ep_b2)
             self._em_zona_b2 = False
             self._ep_b2 = None
 
         # 2. Zona crítica de saída B3 (>= b3_lim)
-        if falha_mec:
+        if b3 >= self.b3_lim:
+            if not self._em_zona_b3:
+                self._em_zona_b3 = True
+                self._ep_b3 = {"externo": bloqueio_jusante_ini, "falhou": False}
+            ep3 = self._ep_b3
+            if bloqueio_jusante_mid:
+                ep3["externo"] = True
+            if trava_fechada or (st_cod == 16) or bool(st_cod & 16) or falha_mec or (v_atual <= self.limiar_rastejo_cph):
+                ep3["falhou"] = True
+        elif falha_mec:
+            if self._em_zona_b3:
+                self._encerrar_episodio_zona("b3", self._ep_b3, apenas_se_falhou=True)
             self._em_zona_b3 = False
             self._ep_b3 = None
-        elif b3 >= self.b3_lim:
-            if not self._em_zona_b3:
-                vout_pre = self._janela_pre[-1]["v_out"] if self._janela_pre else v_out
-                b4_pre = self._janela_pre[-1]["b4"] if self._janela_pre else b4
-                ext_pre = (vout_ativo and vout_pre <= 1000.0) or (b4_ativo and b4_pre >= self.lim_b4)
-                self._em_zona_b3 = True
-                self._ep_b3 = {"externo": ext_pre, "falhou": False}
-            ep3 = self._ep_b3
-            if (vout_ativo and v_out <= 1000.0) or (b4_ativo and b4 >= self.lim_b4):
-                ep3["externo"] = True
-            if trava_fechada or (st_cod == 16) or bool(st_cod & 16) or (v_atual <= self.limiar_rastejo_cph):
-                ep3["falhou"] = True
-        elif self._em_zona_b3 and self._ep_b3 is not None:
-            ep3 = self._ep_b3
-            if not ep3["externo"]:
-                if ep3["falhou"]:
-                    self.falhas_zona_b3 += 1
-                else:
-                    self.defesas_sucesso_b3 += 1
+        elif self._em_zona_b3:
+            self._encerrar_episodio_zona("b3", self._ep_b3)
             self._em_zona_b3 = False
             self._ep_b3 = None
 

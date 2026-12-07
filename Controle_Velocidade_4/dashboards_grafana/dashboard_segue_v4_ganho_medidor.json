@@ -83,12 +83,88 @@
       "gridPos": {
         "x": 0,
         "y": 0,
-        "w": 10,
+        "w": 8,
         "h": 3
       },
       "options": {
         "mode": "markdown",
-        "content": "# 🏆 SEGUE V4 — GANHO EM GARRAFAS\n**Ganho Total** = **Ganho na Velocidade** *(Sprint >90k − Redução Protetiva)* + **Garrafas Salvas** *(Paradas Evitadas na zona de parada)*."
+        "content": "# 🏆 SEGUE V4 — GANHO EM GARRAFAS\n**Ganho Total** = **Velocidade** *(Sprint >90k − Redução)* + **Salvas em Paradas** *(SEGUE ON)*."
+      }
+    },
+    {
+      "id": 205,
+      "type": "stat",
+      "title": "🚦 Modo Atual",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${DS_INFLUXDB}"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 0,
+        "w": 2,
+        "h": 3
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${DS_INFLUXDB}"
+          },
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "query": "SELECT last(\"horas_ativas_trava_aberta\") AS \"val\", \"modo_medicao\" FROM \"$measurement_medidor\" WHERE $timeFilter"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/modo_medicao/",
+          "values": false
+        },
+        "orientation": "vertical",
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "SEGUE_ON": {
+                  "text": "SEGUE ON",
+                  "color": "dark-green",
+                  "index": 0
+                },
+                "MODO_SOMBRA": {
+                  "text": "SOMBRA (OFF)",
+                  "color": "dark-red",
+                  "index": 1
+                },
+                "AGUARDANDO": {
+                  "text": "AGUARDANDO",
+                  "color": "dark-yellow",
+                  "index": 2
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "semi-dark-blue",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
       }
     },
     {
@@ -270,7 +346,7 @@
     {
       "id": 204,
       "type": "stat",
-      "title": "✅ Paradas Evitadas (%)",
+      "title": "✅ Sobrevivência na Zona (%)",
       "datasource": {
         "type": "influxdb",
         "uid": "${DS_INFLUXDB}"
@@ -554,7 +630,7 @@
     {
       "id": 12,
       "type": "stat",
-      "title": "⚠️ Entrada em Zona de Parada",
+      "title": "⚠️ Entradas na Zona de Parada",
       "datasource": {
         "type": "influxdb",
         "uid": "${DS_INFLUXDB}"
@@ -610,7 +686,7 @@
     {
       "id": 13,
       "type": "stat",
-      "title": "🛑 Paradas Evitadas",
+      "title": "🛡️ Saídas sem Parar (Zona)",
       "datasource": {
         "type": "influxdb",
         "uid": "${DS_INFLUXDB}"
@@ -922,7 +998,7 @@
           },
           "rawQuery": true,
           "resultFormat": "time_series",
-          "query": "SELECT last(\"ganho_total_garrafas_gf\") AS \"Ganho Total (gf)\", last(\"saldo_ritmo_vs_nominal_gf\") AS \"Ganho Velocidade (gf)\", last(\"gf_ganhas_paradas_evitadas\") AS \"Salvas em Paradas (gf)\", last(\"ganho_sprint_gf\") AS \"Sprint >90k (gf)\", last(\"gf_modulacao_protecao\") AS \"Redução Protetiva (gf)\" FROM \"$measurement_medidor\" WHERE $timeFilter GROUP BY time(1h) fill(none)"
+          "query": "SELECT last(\"ganho_total_garrafas_gf\") AS \"Ganho Total (gf)\", last(\"saldo_ritmo_vs_nominal_gf\") AS \"Ganho Velocidade (gf)\", last(\"gf_ganhas_paradas_evitadas\") AS \"Salvas em Paradas (gf)\", last(\"ganho_sprint_gf\") AS \"Sprint >90k (gf)\", last(\"gf_modulacao_protecao\") AS \"Redução Protetiva (gf)\" FROM \"$measurement_medidor\" WHERE $timeFilter GROUP BY time($__interval) fill(none)"
         }
       ],
       "options": {
@@ -1045,7 +1121,7 @@
           },
           "rawQuery": true,
           "resultFormat": "time_series",
-          "query": "SELECT last(\"incursoes_criticas_total\") AS \"Entradas Zona de Parada\", last(\"defesas_sucesso_total\") AS \"Paradas Evitadas\", last(\"gf_evitaveis_recuperaveis\") AS \"Perda em Paradas (gf)\", last(\"tempo_evitavel_min\") AS \"Tempo Parada Ocorrida (min)\", last(\"tempo_descartado_min\") AS \"Tempo Externa/Falha (min)\" FROM \"$measurement_medidor\" WHERE $timeFilter GROUP BY time(1h) fill(none)"
+          "query": "SELECT last(\"incursoes_criticas_total\") AS \"Entradas Zona de Parada\", last(\"defesas_sucesso_total\") AS \"Paradas Evitadas\", last(\"gf_evitaveis_recuperaveis\") AS \"Perda em Paradas (gf)\", last(\"tempo_evitavel_min\") AS \"Tempo Parada Ocorrida (min)\", last(\"tempo_descartado_min\") AS \"Tempo Externa/Falha (min)\" FROM \"$measurement_medidor\" WHERE $timeFilter GROUP BY time($__interval) fill(none)"
         }
       ],
       "options": {
@@ -1178,7 +1254,7 @@
           },
           "rawQuery": true,
           "resultFormat": "time_series",
-          "query": "SELECT last(\"v_v4_media_cph\") AS \"Velocidade Alvo Segue (CPH)\", last(\"v_sem_controle_media_cph\") AS \"Velocidade CLP (CPH)\", last(\"v_real_media_cph\") AS \"Velocidade Real (CPH)\" FROM \"$measurement_medidor\" WHERE $timeFilter GROUP BY time(1h) fill(none)"
+          "query": "SELECT last(\"v_v4_media_cph\") AS \"Velocidade Alvo Segue (CPH)\", last(\"v_sem_controle_media_cph\") AS \"Velocidade CLP (CPH)\", last(\"v_real_media_cph\") AS \"Velocidade Real (CPH)\" FROM \"$measurement_medidor\" WHERE $timeFilter GROUP BY time($__interval) fill(none)"
         }
       ],
       "options": {
@@ -1286,7 +1362,7 @@
           },
           "rawQuery": true,
           "resultFormat": "time_series",
-          "query": "SELECT last(\"producao_v4_gf\") AS \"Produção Alvo Segue (gf)\", last(\"producao_nominal_gf\") AS \"Produção Nominal 90k (gf)\", last(\"producao_real_gf\") AS \"Produção Real Entregue (gf)\", last(\"horas_ativas_trava_aberta\") AS \"Horas Rodando (h)\" FROM \"$measurement_medidor\" WHERE $timeFilter GROUP BY time(1h) fill(none)"
+          "query": "SELECT last(\"producao_v4_gf\") AS \"Produção Alvo Segue (gf)\", last(\"producao_nominal_gf\") AS \"Produção Nominal 90k (gf)\", last(\"producao_real_gf\") AS \"Produção Real Entregue (gf)\", last(\"horas_ativas_trava_aberta\") AS \"Horas Rodando (h)\" FROM \"$measurement_medidor\" WHERE $timeFilter GROUP BY time($__interval) fill(none)"
         }
       ],
       "options": {

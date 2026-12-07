@@ -249,6 +249,105 @@ class TestMedidorGanhoContinuoV4(unittest.TestCase):
         self.assertEqual(pac_h2["fields"]["eventos_evitaveis"], 1)
         self.assertAlmostEqual(pac_h2["fields"]["horas_ativas_trava_aberta"], 10.0 / 3600.0, places=4)
 
+    def test_modo_sombra_colapso_1024_em_buffer_critico_e_contabilizado_como_perda(self):
+        """Em MODO_SOMBRA, falha 1024 após esvaziar B2 (sem bloqueio externo) contabiliza perda evitável."""
+        med = MedidorGanhoContinuoV4(b2_lim=25.0, b3_lim=87.04, vel_nom=90000.0)
+        # Máquina ignora redução do V4 e segue a 94.501 com B2 crítico
+        med.atualizar_e_verificar_emissao(
+            v_atual=94501.0, v_setpoint=85000.0, v_sem_controle=94500.0,
+            segue_habilitado=False, trava_entrada=False,
+            b1=0.0, b2=16.7, b3=15.0, b4=20.0,
+            v_in=113684.0, v_out=94500.0, status_maquina_codigo=128, dt_s=10.0,
+        )
+        # Colapso para 15.027 CPH (LMS 1024) com B2 em 7.14% e v_out depois caindo por falta de alimentação
+        for v_out_val in (94500.0, 47250.0, 0.0):
+            med.atualizar_e_verificar_emissao(
+                v_atual=15027.0, v_setpoint=76500.0, v_sem_controle=94500.0,
+                segue_habilitado=False, trava_entrada=False,
+                b1=0.0, b2=7.14, b3=10.0, b4=30.0,
+                v_in=113684.0, v_out=v_out_val, status_maquina_codigo=1024, dt_s=10.0,
+            )
+        # Retomada
+        pac = med.atualizar_e_verificar_emissao(
+            v_atual=90000.0, v_setpoint=90000.0, v_sem_controle=94500.0,
+            segue_habilitado=False, trava_entrada=False,
+            b1=0.0, b2=45.0, b3=10.0, b4=35.0,
+            v_in=113684.0, v_out=90000.0, status_maquina_codigo=128, dt_s=10.0,
+        )
+        self.assertIsNotNone(pac)
+        f = pac["fields"]
+        self.assertEqual(pac["tags"]["modo_medicao"], "MODO_SOMBRA")
+        self.assertEqual(f["eventos_evitaveis"], 1)
+        self.assertEqual(f["eventos_descartados_externos"], 0)
+        # 30s a 15.027 CPH vs 90.000 CPH = (90000 - 15027) * (30/3600) = 624.775 gf
+        self.assertAlmostEqual(f["gf_evitaveis_recuperaveis"], 624.78, places=1)
+        self.assertLess(f["ganho_total_garrafas_gf"], -620.0)
+
+    def test_zona_critica_falha_1024_ao_sair_da_zona_contabiliza_incursao_como_falha(self):
+        """Se falhou dentro de B2/B3 e no ciclo seguinte saiu da zona com LMS 1024, conta falha na zona."""
+        med = MedidorGanhoContinuoV4(b2_lim=25.0, b3_lim=87.04, vel_nom=90000.0)
+        # Aquecimento normal
+        med.atualizar_e_verificar_emissao(
+            v_atual=94501.0, v_setpoint=94501.0, v_sem_controle=94500.0,
+            segue_habilitado=False, trava_entrada=False,
+            b1=0.0, b2=45.0, b3=15.0, b4=40.0,
+            v_in=115000.0, v_out=94500.0, status_maquina_codigo=128, dt_s=10.0,
+        )
+        # Entra em B2 crítico e desarma (trava=True, LMS 1024)
+        med.atualizar_e_verificar_emissao(
+            v_atual=15027.0, v_setpoint=85000.0, v_sem_controle=94500.0,
+            segue_habilitado=False, trava_entrada=True,
+            b1=0.0, b2=16.7, b3=15.0, b4=40.0,
+            v_in=115000.0, v_out=94500.0, status_maquina_codigo=1024, dt_s=10.0,
+        )
+        # No ciclo seguinte B2 já sobe >25% ainda com LMS 1024 ativo — deve encerrar e emitir a falha na zona
+        pac = med.atualizar_e_verificar_emissao(
+            v_atual=34000.0, v_setpoint=90000.0, v_sem_controle=94500.0,
+            segue_habilitado=False, trava_entrada=True,
+            b1=0.0, b2=34.6, b3=15.0, b4=40.0,
+            v_in=115000.0, v_out=94500.0, status_maquina_codigo=1024, dt_s=10.0,
+        )
+        self.assertIsNotNone(pac)
+        f = pac["fields"]
+        self.assertEqual(f["incursoes_criticas_total"], 1)
+        self.assertEqual(f["defesas_sucesso_total"], 0)
+        self.assertEqual(f["taxa_sobrevivencia_critica_pct"], 0.0)
+
+    def test_zona_critica_b3_ignora_vout_zero_pontual_quando_b4_saudavel(self):
+        """Com B4 ativo e <85%, v_out=0 pré-entrada não mascara incursão nem parada em B3."""
+        med = MedidorGanhoContinuoV4(b2_lim=25.0, b3_lim=87.04, vel_nom=90000.0, lim_b4=85.0)
+        # B4 ativo (50% < 85%) com v_out=0 pontual antes de B3 cruzar 87.04%
+        med.atualizar_e_verificar_emissao(
+            v_atual=94501.0, v_setpoint=90000.0, v_sem_controle=94500.0,
+            segue_habilitado=False, trava_entrada=False,
+            b1=0.0, b2=45.0, b3=84.3, b4=50.0,
+            v_in=100000.0, v_out=94500.0, status_maquina_codigo=128, dt_s=10.0,
+        )
+        med.atualizar_e_verificar_emissao(
+            v_atual=94501.0, v_setpoint=90000.0, v_sem_controle=94500.0,
+            segue_habilitado=False, trava_entrada=False,
+            b1=0.0, b2=45.0, b3=84.3, b4=50.0,
+            v_in=100000.0, v_out=0.0, status_maquina_codigo=128, dt_s=10.0,
+        )
+        # B3 estoura e fecha trava (LMS 16) com saída rodando e B4 saudável
+        med.atualizar_e_verificar_emissao(
+            v_atual=17000.0, v_setpoint=82000.0, v_sem_controle=94500.0,
+            segue_habilitado=False, trava_entrada=True,
+            b1=0.0, b2=50.0, b3=100.0, b4=55.0,
+            v_in=100000.0, v_out=94500.0, status_maquina_codigo=16, dt_s=10.0,
+        )
+        pac = med.atualizar_e_verificar_emissao(
+            v_atual=90000.0, v_setpoint=90000.0, v_sem_controle=94500.0,
+            segue_habilitado=False, trava_entrada=False,
+            b1=0.0, b2=55.0, b3=66.0, b4=50.0,
+            v_in=100000.0, v_out=94500.0, status_maquina_codigo=128, dt_s=10.0,
+        )
+        self.assertIsNotNone(pac)
+        f = pac["fields"]
+        self.assertEqual(f["incursoes_criticas_total"], 1)
+        self.assertEqual(f["defesas_sucesso_total"], 0)
+        self.assertEqual(f["taxa_sobrevivencia_critica_pct"], 0.0)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -112,7 +112,8 @@ Mapeia os nomes das máquinas e a identificação do processo para logs, relató
 | :--- | :--- | :--- | :--- |
 | `linha` | String | `"512"` | Número ou identificador da linha de produção. |
 | `fabrica` | String | `"Equatorial"` | Nome da cervejaria ou planta industrial. |
-| `nome_montante` | String | `"DPL512001"` | Tag/Nome da máquina anterior (ex: Despaletizadora). |
+| `nome_ante_montante` | String | `"DPL541001"` | Opcional (linhas com 4 buffers). Tag/Nome da máquina antes de B1 (ex: Despaletizadora antes de ECI/UIP). |
+| `nome_montante` | String | `"DPL512001"` | Tag/Nome da máquina anterior a B2 (ex: ECI/UIP, ou Despaletizadora em linhas de 3 buffers). |
 | `nome_principal` | String | `"ECH512001"` | Tag/Nome da máquina governada pelo Segue (ex: Enchedora). |
 | `nome_jusante` | String | `"PZ512001"` | Tag/Nome da máquina seguinte (ex: Pasteurizador). |
 | `nome_pos_jusante` | String | `"EPC512001"` | Tag/Nome da máquina pós-saída (ex: Rotuladora/Empacotadora). |
@@ -164,6 +165,7 @@ Define as tags de medição e a interface de comando de velocidade:
 | `tag_status_maquina` | String | `"ns=2;s=..._STATUS"` | Tag booleana do status operacional da máquina no CLP. |
 | `tag_trava_entrada` | String | `"ns=2;s=..._TRAVA_ENTRADA"` | Tag da trava de entrada de garrafas (estrela) coletada para telemetria e medidor de ganho (`0` = Aberta, `1` = Fechada). |
 | `trava_entrada_invertida` | Boolean | `false` | Se `true`, inverte a polaridade lida do CLP (`1` = Aberta, `0` = Fechada) e normaliza internamente para o padrão `0` = Aberta, `1` = Fechada (também configurável via ENV `TRAVA_ENTRADA_INVERTIDA`). |
+| `tag_velocidade_sem_controle` | String | `"ns=2;s=...Velocidade_Projeto"` | Tag opcional com a velocidade de projeto sem controle (baseline para telemetria/medidor de ganho). |
 | `velocidade_nominal` | Float | `90000.0` | Velocidade nominal de regime normal da máquina em CPH. |
 
 ### 3.6 Setores dos Buffers (`buffers.B1` a `buffers.B4`)
@@ -191,10 +193,14 @@ Configura a dinâmica matemática, rampas, histereses e segurança do algoritmo:
 | `tempo_rampa_descida_s` | Float | `8.0` | Tempo em segundos para desaceleração controlada. |
 | `banda_morta_cph` | Float | `100.0` | Variação mínima em CPH necessária para enviar novo valor ao inversor, evitando hunting. |
 | `fator_sprint` | Float | `1.03` | Multiplicador de velocidade em sobremarcha quando a linha estiver desimpedida (ex: 1.03 = 103%). |
+| `velocidade_sprint_cph` | Float | `94501.0` | Velocidade física absoluta de sprint em CPH (quando informada, tem prioridade sobre `fator_sprint`). |
 | `margem_sprint_b2_liga` | Float | `15.0` | Margem percentual acima de `b2_lim` necessária para ATIVAR o Sprint (garante garrafa de sobra na entrada). |
 | `margem_sprint_b2_desliga` | Float | `5.0` | Margem percentual acima de `b2_lim` para DESATIVAR o Sprint por histerese (evita repicadas). |
 | `tempo_minimo_sprint_s` | Float | `60.0` | Tempo mínimo de permanência em sprint para evitar picos curtos de aceleração. |
 | `alpha_ewma` | Float | `0.25` | Coeficiente do filtro de suavização EWMA dos buffers (0.0 a 1.0). |
+| `habilitar_modulacao_profunda` | Boolean | `true` | Habilita o Estágio 2 de modulação profunda em gargalos severos na saída (B3). |
+| `min_mod_profundo` | Float | `0.722` | Piso de modulação do Estágio 2 em relação à nominal (ex: `0.722` = 72,2%). |
+| `limiar_b3_ativacao_profunda` | Float | `75.0` | Nível mínimo de B3 (%) a partir do qual o Estágio 2 pode atuar quando a saída estiver lenta. |
 | `modo_sombra` | Boolean | `true` | Trava de segurança: se `true`, apenas calcula e monitora (sem escrita no CLP). |
 | `escrever_heartbeat_modo_sombra` | Boolean | `false` | Define se deve pulsar o watchdog mesmo com o modo sombra ativo. |
 | `arquivo_eventos_json` | String | `"eventos_motivos_live_v4.json"` | Arquivo local onde cada ciclo e motivo de decisão são registrados. |

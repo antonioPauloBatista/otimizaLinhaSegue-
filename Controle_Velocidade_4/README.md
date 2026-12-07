@@ -63,27 +63,27 @@ A taxa de aceleração e desaceleração é ajustada de forma física e direta e
 
 ---
 
-### 1.6 Topologia Modular de Buffers: 3 Buffers (sem B1) vs 4 Buffers (com B1)
-Nem toda linha de envase possui quatro zonas físicas de esteira de acúmulo. Por exemplo, na Linha 512, a Despaletizadora (DPL) alimenta diretamente o pulmão de entrada da Enchedora (B2), não existindo esteira intermediária prévia nem máquina intermediária:
+### 1.6 Topologia Modular de Buffers: 2, 3 (sem B1) ou 4 Buffers (com B1)
+Nem toda linha de envase possui quatro zonas físicas de esteira de acúmulo. Os únicos buffers estritamente obrigatórios são os dois imediatos da Enchedora (**B2** na entrada e **B3** na saída); **B1** e **B4** são camadas opcionais de feedforward:
 ```text
-Linha 512 (3 Buffers):  [DPL] ──> ( B2 ) ──> [[ ENCHEDORA ]] ──> ( B3 ) ──> [ Pasteurizador ] ──> ( B4 ) ──> [ Empacotadora ]
-Linha Padrão (4 Buffers): [DPL] ──> ( B1 ) ──> [ ECI ] ──> ( B2 ) ──> [[ ENCHEDORA ]] ──> ( B3 ) ──> [ Pasteurizador ] ──> ( B4 ) ──> [ Rotuladora ]
+Mínimo (2 Buffers):       ( B2 ) ──> [[ ENCHEDORA ]] ──> ( B3 )
+Linha 512 (3 Buffers):    [DPL] ──> ( B2 ) ──> [[ ENCHEDORA ]] ──> ( B3 ) ──> [ Pasteurizador ] ──> ( B4 ) ──> [ Empacotadora ]
+Linha Completa (4 Buf.):  [DPL] ──> ( B1 ) ──> [ ECI/UIP ] ──> ( B2 ) ──> [[ ENCHEDORA ]] ──> ( B3 ) ──> [ Pasteurizador ] ──> ( B4 ) ──> [ Rotuladoras ]
 ```
 
 * **Detecção Automática:**
-  * Se `Col_Buffer_Antes_Entrada` no `config_colunas.json` for vazio (`""` ou `null`), ou se no `config_opc_v4.json` o buffer B1 não contiver setores físicos configurados (`setores: []`), o sistema ativa automaticamente o modo de **3 Buffers** (`tem_b1 = False`).
+  * Se `Col_Buffer_Antes_Entrada` no `config_colunas.json` for vazio (`""` ou `null`), ou se no `config_opc_v4.json` o buffer B1 não contiver setores físicos configurados (`setores: []`), o sistema desativa B1 automaticamente (`tem_b1 = False`).
 * **Tratamento no Gerenciador de Buffers (`gerenciador_buffers.py`):**
-  * Para buffers de entrada não configurados (como B1 na Linha 512), o valor retornado é **100.0%** (pleno / sem restrição de fluxo), garantindo que a ausência do sensor nunca seja interpretada erroneamente como falta de garrafas.
-  * Para buffers de saída não configurados, o valor retornado é **0.0%** (vazio / desimpedido).
+  * Para buffers de entrada não configurados (B1/B2 sem setores), o valor retornado é **100.0%** (pleno / sem restrição de fluxo).
+  * Para buffers de saída não configurados (B3/B4 sem setores), o valor retornado é **0.0%** (vazio / desimpedido).
 * **Ajuste na Lógica Fuzzy e Defuzzificação (`funcao_controle_v4.py`):**
-  * Quando `tem_b1 = False`, o cálculo de pertinência de alerta do B1 é isolado (`w_b1_alerta = 0.0`) e retirado da média ponderada Takagi-Sugeno.
-  * A proteção a montante é mantida integralmente e com precisão via **Feedforward de Velocidade da máquina de entrada** (`V_in`). Se a máquina anterior (DPL) desacelerar abaixo de 85% da nominal, a modulação protetiva atua imediatamente.
-* **Destravamento do Modo Sprint:**
-  * Sem a interferência do B1 inexistente, a enchedora atinge a sobrevelocidade máxima permitida (105% / 94.501 CPH) sempre que B2 estiver abastecido e a saída livre, gerando os ganhos reais de produção da fábrica.
-* **Otimizador CMA-ES Adaptativo (7 Parâmetros vs 9 Parâmetros Reais):**
-  * **Com B1 (4 Buffers):** Otimiza 9 parâmetros reais de buffers, rampas e retomada.
-  * **Sem B1 (3 Buffers):** Otimiza 7 parâmetros reais (remove `b1_lim` e `antecipacao_b1`).
-  * **Regras Mestres Soberanas:** O piso de modulação (`85%`) e o teto de sprint (`105%` / `94.501 CPH`) são fixados pelo `config_colunas.json` como regras mandatórias de segurança, eliminando variáveis redundantes do espaço de busca.
+  * Quando `tem_b1 = False`, o cálculo de pertinência de alerta do B1 é isolado (`b1_alerta = 0.0`) e retirado da média ponderada Takagi-Sugeno.
+  * A proteção a montante é mantida integralmente via **Feedforward de Velocidade da máquina de entrada** (`V_in`).
+  * Quando há múltiplas máquinas paralelas após B4 (ex.: `RT1` e `RT2`), os setores de ambos os ramos são somados no único percentual agregado `B4`.
+* **Otimizador CMA-ES Adaptativo (10 vs 12 Parâmetros Reais):**
+  * **Com B1 (`tem_b1 = True`):** Otimiza 12 parâmetros reais (limiares de B1..B4, rampas B2/B3, antecipações B1/B4, `peso_retomada`, `min_mod` e margens de histerese do Sprint).
+  * **Sem B1 (`tem_b1 = False`):** Otimiza 10 parâmetros reais (remove `b1_lim` e `antecipacao_b1`).
+  * **Teto de Sprint:** O teto `Velocidade_Sprint_CPH` / `Fator_Sobremarcha` é fixado pelo `config_colunas.json` como regra de engenharia.
 
 ---
 
@@ -143,9 +143,10 @@ O arquivo [`config_colunas.json`](config_colunas.json) mapeia as colunas do seu 
 | **`Col_Buffer_Entrada`** | Nome da coluna do **Buffer B2** (Entrada imediata da Enchedora: ECI ➔ ECH). | `"accumulation_percentage_dpl_to_ech_null"` |
 | **`Col_Buffer_Saida`** | Nome da coluna do **Buffer B3** (Saída imediata da Enchedora: ECH ➔ Pasteurizador). | `"accumulation_percentage_ech_to_pz_null"` |
 | **`Col_Buffer_Pos_Saida`** | Nome da coluna do **Buffer B4** (Extremo de saída, ex: Pasteurizador ➔ Rotuladora). Deixe `""` se não houver. | `"accumulation_percentage_pz_to_epc_null"` |
-| **`COL_V_Entrada`** | Coluna da velocidade da máquina a montante (**V_in**, ex: ECI ou Despaletizadora). | `"speed_actual_cph_null_first_upstream_machine_1"` |
-| **`COL_V_ECH`** | Coluna da velocidade real da **Enchedora** no histórico. | `"speed_actual_cph_null_filler_1"` |
-| **`COL_V_Saida`** | Coluna da velocidade da máquina a jusante (**V_out**, ex: Pasteurizador). | `"speed_actual_cph_null_pasteurizer"` |
+| **`COL_V_Entrada`** | Coluna da velocidade da máquina imediata a montante de B2 (**V_in**, ex: ECI/UIP). *(Usada no Fuzzy.)* | `"speed_actual_cph_null_first_upstream_machine_1"` |
+| **`COL_V_ECH`** | Coluna da velocidade real da **Enchedora** (**V_atual**, usada na trava do Sprint). | `"speed_actual_cph_null_filler_1"` |
+| **`COL_V_Saida`** | Coluna da velocidade da máquina imediata a jusante de B3 (**V_out**, ex: Pasteurizador). *(Usada no Fuzzy.)* | `"speed_actual_cph_null_pasteurizer"` |
+| **`COL_V_Antes_Entrada` / `COL_V_Entrada_Pos_Saida`** | Campos opcionais apenas para coleta/histórico; **não entram** no cálculo do Fuzzy. | `""` / `"speed_actual_cph_null_first_downstream_machine_1"` |
 | **`Velocidade_Nominal_ECH`** | Velocidade nominal contínua de projeto da Enchedora em garrafas/hora (CPH). | `90000` |
 | **`Velocidade_Sprint_CPH`** | Velocidade física absoluta de sobremarcha/sprint em CPH. Deriva automaticamente o `Fator_Sobremarcha`. | `94501` |
 | **`Tempo_Rampa_Subida_s`** | Tempo em segundos para a máquina acelerar de 0 a 100% nominal (parâmetro do inversor). | `30.0` |
@@ -376,15 +377,18 @@ O V4 categoriza cada decisão de velocidade em códigos mapeados em [`motivos_mo
 | **10** | `FALTA_ENTRADA_B2` | Modulação / Gargalo | Buffer imediato B2 baixo. Modulação suave para evitar parada por falta. |
 | **20** | `ACUMULO_SAIDA_B3` | Modulação / Gargalo | Buffer imediato B3 alto. Redução de velocidade para evitar colisão. |
 | **25** | `RETOMADA_ACELERANDO_SAIDA` | Retomada | Pasteurizador acelerando. Enchedora retoma velocidade antecipadamente. |
+| **26** | `GARGALO_CRITICO_JUSANTE_ESTAGIO2` | Gargalo Crítico | Modulação profunda preventiva (Estágio 2) por gargalo severo no Pasteurizador. |
 | **30** | `CONFLITO_ENTRADA_SAIDA` | Conflito | B2 baixo e B3 alto simultaneamente. Prioridade para proteção de saída. |
 | **40** | `FEEDFORWARD_ALERTA_B1` | Preditivo Montante | Buffer extremo B1 secando. Redução suave preventiva antes de afetar B2. |
 | **50** | `FEEDFORWARD_ALERTA_B4` | Preditivo Jusante | Fim de linha acumulando. Pasteurizador perdendo vazão e limitando enchedora. |
 | **60** | `LIMITADOR_RAMPA_MECANICA` | Inércia | Transição suave limitada pela rampa de aceleração/desaceleração. |
+| **65** | `ENCHEDORA_LIMITADA_INTERNAMENTE` | Enchedora Local | Linha apta, mas Enchedora com restrição local (IHM/manutenção/processo). |
 | **70** | `MAQUINA_ENTRADA_LENTA` | Balanço de Massa | ECI operando abaixo de 85% da capacidade. |
-| **80** | `MAQUINA_SAIDA_LENTA` | Balanço de Massa | Pasteurizador operando abaixo de 85% da capacidade. |
+| **80** | `MAQUINA_SAIDA_LENTA` | Balanço de Massa | Pasteurizador operando abaixo de 85% da capacidade (com B3 fora da folga). |
 | **90** | `PARADA_SEGURANCA_BUFFER` | Intertravamento | Buffers em níveis críticos simultâneos. |
-| **91** | `PARADA_INTERTRAV_ENTRADA` | Intertravamento | Falta total de embalagens na entrada (B2 <= 10%). |
-| **92** | `PARADA_INTERTRAV_SAIDA` | Intertravamento | Saída completamente bloqueada (B3 >= 90%). |
+| **91** | `PARADA_INTERTRAV_ENTRADA_ECI` | Intertravamento | Falta total de embalagens na entrada (B2 <= 10%). |
+| **92** | `PARADA_INTERTRAV_SAIDA_PASTEURIZADOR` | Intertravamento | Saída completamente bloqueada (B3 >= 90%). |
+| **99** | `PARADA_PROPRIA_ENCHEDORA` | Enchedora Local | Parada local com entrada e saída aptas (B2 > 10% e B3 < 90%). |
 
 ---
 

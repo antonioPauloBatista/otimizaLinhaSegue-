@@ -224,6 +224,7 @@ def desenhar_fluxograma_terminal(
 
     linha = linha_info.get("linha", "512")
     fabrica = linha_info.get("fabrica", "Uberlândia")
+    nome_ante = str(linha_info.get("nome_ante_montante", "") or "").strip()
     nome_dpl = linha_info.get("nome_montante", "DPL512001")
     nome_ech = linha_info.get("nome_principal", "ECH512001")
     nome_pz  = linha_info.get("nome_jusante", "PZ512001")
@@ -266,42 +267,52 @@ def desenhar_fluxograma_terminal(
     b3_bar = _barra_buffer(b3, largura=4, tipo="b3", existe=b_atv.get("b3", True))
     b4_bar = _barra_buffer(b4, largura=4, tipo="b4", existe=b_atv.get("b4", True))
 
-    # Strings das caixas (largura 14 caracteres)
+    # Strings das caixas (largura 16 caracteres)
+    box_ante = [f"┌──────────────┐", f"│ {nome_ante[:12]:^12} │", f"│ {dim}{'Pré-B1':^12}{rst} │", f"└──────────────┘"] if nome_ante else None
     box_dpl = [f"┌──────────────┐", f"│ {nome_dpl[:12]:^12} │", f"│ {cor_dpl}{v_in:>8,.0f} CPH{rst} │", f"└──────────────┘"]
     box_ech = [f"┌──────────────┐", f"│ {cyan}{nome_ech[:12]:^12}{rst} │", f"│ {cor_ech}{v_atual:>8,.0f} CPH{rst} │", f"└──────┬───────┘"]
     box_pz  = [f"┌──────────────┐", f"│ {nome_pz[:12]:^12} │", f"│ {cor_pz}{v_out:>8,.0f} CPH{rst} │", f"└──────────────┘"]
     box_epc = [f"┌──────────────┐", f"│ {nome_epc[:12]:^12} │", f"│ {cor_epc}{vel_nom:>8,.0f} CPH{rst} │", f"└──────────────┘"]
 
-    # Largura total 106 caracteres
-    sep = "=" * 106
+    # Largura total
+    sep = "=" * (136 if box_ante else 106)
     print("\n" + sep)
     print(f" {bold}LINHA {linha}{rst} | Fábrica: {fabrica} | Máquina: {cyan}{nome_ech}{rst} | Modulação: {mod_status} | Decisão: {bold}{vel_calculada:,.0f} CPH{rst} [ {perc:.1f}% ]")
     print(f" Bloco Ativo: {yellow}[ {bloco_ativo} ]{rst} {bloco_desc} | {modo_banner}")
-    print("-" * 106)
+    print("-" * len(sep))
     print(f" {dim}FLUXOGRAMA SINÓTICO DA LINHA EM TEMPO REAL:{rst}")
     print("")
 
-    # Linha 1 das Caixas
-    print(f"  {dim}[B1]{rst} {b1_bar} ─> {box_dpl[0]}          {cyan}{box_ech[0]}{rst}          {box_pz[0]}          {box_epc[0]}")
-    # Linha 2 das Caixas (Nomes)
-    print(f"               {box_dpl[1]}   ──B2─>   {cyan}{box_ech[1]}{rst}   ──B3─>   {box_pz[1]}   ──B4─>   {box_epc[1]}")
-    # Linha 3 das Caixas (Velocidades e Barras)
-    print(f"               {box_dpl[2]} {b2_bar} {cyan}{box_ech[2]}{rst} {b3_bar} {box_pz[2]} {b4_bar} {box_epc[2]}")
-    # Linha 4 das Caixas (Bases)
-    print(f"               {box_dpl[3]}          {cyan}{box_ech[3]}{rst}          {box_pz[3]}          {box_epc[3]}")
+    if box_ante:
+        # Layout de 5 máquinas (com máquina ante-montante antes de B1) - espaçamento uniforme de 14 colunas por buffer
+        gap = " " * 14
+        print(f" {box_ante[0]}{gap}{box_dpl[0]}{gap}{cyan}{box_ech[0]}{rst}{gap}{box_pz[0]}{gap}{box_epc[0]}")
+        print(f" {box_ante[1]}    ──B1─>    {box_dpl[1]}    ──B2─>    {cyan}{box_ech[1]}{rst}    ──B3─>    {box_pz[1]}    ──B4─>    {box_epc[1]}")
+        print(f" {box_ante[2]} {b1_bar} {box_dpl[2]} {b2_bar} {cyan}{box_ech[2]}{rst} {b3_bar} {box_pz[2]} {b4_bar} {box_epc[2]}")
+        print(f" {box_ante[3]}{gap}{box_dpl[3]}{gap}{cyan}{box_ech[3]}{rst}{gap}{box_pz[3]}{gap}{box_epc[3]}")
+        sp_pad = " " * 68
+        box_pad = " " * 57
+    else:
+        # Layout padrão de 4 máquinas (B1 entra antes da primeira caixa)
+        print(f"  {dim}[B1]{rst} {b1_bar} ─> {box_dpl[0]}          {cyan}{box_ech[0]}{rst}          {box_pz[0]}          {box_epc[0]}")
+        print(f"               {box_dpl[1]}   ──B2─>   {cyan}{box_ech[1]}{rst}   ──B3─>   {box_pz[1]}   ──B4─>   {box_epc[1]}")
+        print(f"               {box_dpl[2]} {b2_bar} {cyan}{box_ech[2]}{rst} {b3_bar} {box_pz[2]} {b4_bar} {box_epc[2]}")
+        print(f"               {box_dpl[3]}          {cyan}{box_ech[3]}{rst}          {box_pz[3]}          {box_epc[3]}")
+        sp_pad = " " * 48
+        box_pad = " " * 37
 
     # Setpoint Box apontando para baixo da Enchedora
-    print(f"                                                │")
-    print(f"                                                ▼")
-    print(f"                                     ┌─────────────────────┐")
-    print(f"                                     │ {bold}{cyan}SETPOINT V4 RECOM.{rst}   │")
-    print(f"                                     │ {bold}{vel_calculada:>8,.0f} CPH ({perc:5.1f}%){rst} │")
-    print(f"                                     └─────────────────────┘")
+    print(f"{sp_pad}│")
+    print(f"{sp_pad}▼")
+    print(f"{box_pad}┌─────────────────────┐")
+    print(f"{box_pad}│ {bold}{cyan}SETPOINT V4 RECOM.{rst}   │")
+    print(f"{box_pad}│ {bold}{vel_calculada:>8,.0f} CPH ({perc:5.1f}%){rst} │")
+    print(f"{box_pad}└─────────────────────┘")
 
     cor_hab = green if segue_habilitado else yellow
     hab_txt = "HABILITADO NO CLP" if segue_habilitado else "BYPASS NO CLP (Comutação no Ladder)"
 
-    print("-" * 106)
+    print("-" * len(sep))
     txt_sc = f" | Sem Controle: {bold}{v_sem_controle:,.0f} CPH{rst}" if v_sem_controle is not None else ""
     print(f" 📊 {bold}COMPARAÇÃO:{rst} Setpoint V4: {bold}{vel_calculada:,.0f} CPH{rst}  vs  Real no CLP: {v_atual:,.0f} CPH{txt_sc}  ({bold}Diferença SP-Real:{rst} {diff_cph:+,.0f} CPH)")
     print(f" 🔍 {bold}CAUSA-RAIZ:{rst} Máquina: {motivo_info.get('maquina_causadora')} ({motivo_info.get('localizacao_linha')}) | Status no CLP: {cor_hab}{hab_txt}{rst} | Watchdog HB: {hb_status}")
