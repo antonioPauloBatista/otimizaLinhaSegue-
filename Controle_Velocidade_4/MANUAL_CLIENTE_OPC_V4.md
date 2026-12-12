@@ -242,7 +242,7 @@ O cliente utiliza diretamente a classe `ControladorVelocidadeV4` de `funcao_cont
    )
    ```
 3. **Trava de Segurança Operacional (Sprint Interlock):**
-   - O controlador avalia `v_atual`. Se a enchedora estiver rodando abaixo de 98% da velocidade nominal de projeto (ex.: operador rebaixou a máquina na IHM por restrição mecânica ou de embalagem), o Sprint fica **100% bloqueado**, garantindo que a máquina nunca seja forçada além da velocidade operacional permitida.
+   - O controlador avalia `v_atual`. Se a enchedora estiver rodando abaixo de 99,5% da velocidade nominal de projeto (ex.: operador rebaixou 1% ou mais na IHM por restrição mecânica ou de embalagem), o Sprint fica **100% bloqueado**, garantindo que a máquina nunca seja forçada além da velocidade operacional permitida.
 4. Grava o setpoint `vel` diretamente na tag OPC UA do CLP.
 5. Identifica a causa-raiz com `ctrl.obter_motivo(motivo_id)` e exibe no console em tempo real.
 

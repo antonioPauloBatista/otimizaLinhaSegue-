@@ -57,7 +57,7 @@ A taxa de aceleração e desaceleração é ajustada de forma física e direta e
 
 ### 1.5 Trava de Segurança do Sprint por Velocidade Real da Enchedora
 * **Regra de Processo Inegociável:** O verdadeiro 100% da fábrica é definido pelo operador na IHM. Se a enchedora estiver operando abaixo da velocidade nominal de projeto (ex.: operador rebaixou 5% na IHM por restrição mecânica, operacional, de embalagem ou lubrificação), o Sprint (sobrevelocidade) é **terminantemente bloqueado**.
-* **Intertravamento:** A sobremarcha só é autorizada se `V_atual >= 98% * V_nom` (máquina em regime nominal pleno).
+* **Intertravamento:** A sobremarcha só é autorizada se `V_atual >= 99.5% * V_nom` (máquina em regime nominal pleno; reduzir 1% na IHM para 99% já bloqueia o Sprint).
 * **Corte Imediato:** Se a enchedora estiver em Sprint e a velocidade medida cair abaixo de 95% da nominal, o Sprint é desarmado instantaneamente no mesmo ciclo.
 * **Defesa em Profundidade:** Tanto o controlador de tempo real (`funcao_controle_v4.py`) quanto o simulador do gêmeo digital (`otimizador_velocidade_v4.py`) aplicam a trava diretamente.
 
@@ -404,7 +404,7 @@ python3 Controle_Velocidade_4/teste_unitario_v4.py
 * **Cenários testados:**
   * Rampa de aceleração suave respeitando o Slew Rate em segundos.
   * Respeito estrito aos tetos mecânicos de desaceleração.
-  * Intertravamento do modo Sprint e acionamento somente com `V_atual >= 98% * V_nom`.
+  * Intertravamento do modo Sprint e acionamento somente com `V_atual >= 99.5% * V_nom`.
   * Retomada antecipada sincronizada quando a máquina a jusante acelera.
   * **Topologia sem B1 (Linha 512):** Valida que linhas sem B1 destravam o modo Sprint (105% / 94.501 CPH) com B2 abastecido e esteiras livres.
   * **Alternância de Topologia (3 vs 4 Buffers):** Garante compatibilidade bidirecional ao alternar `tem_b1` entre `True` e `False`.
@@ -472,4 +472,45 @@ No `docker-compose.yml`, defina a unidade e linha desejadas via variáveis de am
 ```bash
 UNIDADE=Equatorial LINHA=512 docker compose up -d
 ```
+
+---
+
+## 📊 9. Calibrador Sob Demanda do Medidor (`docker-compose.calibrador.yml`)
+
+Para calcular `taxa_risco` e `custo_parada_gf` a partir do histórico `MODO_SOMBRA` gravado no InfluxDB (sem parar nem reiniciar o container principal `controlador-v4-opc`), utilize a stack separada [`docker-compose.calibrador.yml`](docker-compose.calibrador.yml) junto com o script [`calibrar_medidor_v4.py`](calibrar_medidor_v4.py).
+
+### 9.1 Pré-requisito (Imagem Atualizada no Servidor)
+Como o `docker-compose.calibrador.yml` não usa volumes relativos (para funcionar direto no editor web do Portainer), a imagem `controlador-v4-opc:latest` no servidor deve conter `/app/calibrar_medidor_v4.py`:
+```bash
+cd Controle_Velocidade_4
+docker build -t controlador-v4-opc:latest .
+
+# Caso o Portainer rode em outro servidor:
+docker save controlador-v4-opc:latest | gzip > controlador-v4-opc.tar.gz
+# No servidor remoto:
+docker load -i controlador-v4-opc.tar.gz
+```
+
+### 9.2 Como Executar
+* **Via Portainer:** faça o deploy de uma segunda stack com o conteúdo de [`docker-compose.calibrador.yml`](docker-compose.calibrador.yml) e clique em **Start** no container `calibrador-medidor-v4` sempre que quiser recalcular (`restart: "no"` — ele executa e encerra sozinho).
+* **Via Terminal (SSH no servidor):**
+  ```bash
+  cd Controle_Velocidade_4
+  docker compose -f docker-compose.calibrador.yml run --rm calibrador-medidor-v4
+  ```
+
+### 9.3 Onde Conferir os Resultados
+* **Logs do container / Terminal:** exibe `taxa_risco`, `custo_parada_gf`, horas analisadas, incursões críticas, eventos evitáveis e o comparativo com `SEGUE_ON` (quando disponível).
+* **InfluxDB:** grava o resumo consolidado na measurement configurada em `MEASUREMENT_DESTINO` (padrão `itapissuma_541_v4_calibracao`).
+
+### 9.4 Variáveis de Ambiente do Calibrador
+| Variável | Padrão | Descrição |
+| :--- | :--- | :--- |
+| `JANELA_DIAS` | `7` | Quantidade de dias recentes consultados em `MEASUREMENT_ORIGEM`. |
+| `INFLUX_URL` | `http://10.50.20.50:8086` | URL HTTP do InfluxDB na rede `segue-network`. |
+| `INFLUX_DB` | `soda` | Banco/database no InfluxDB. |
+| `MEASUREMENT_ORIGEM` | `itapissuma_541_v4_medidor` | Measurement do medidor contínuo lida para o cálculo. |
+| `MEASUREMENT_DESTINO` | `itapissuma_541_v4_calibracao` | Measurement onde o resultado da calibração é gravado. |
+| `FABRICA` / `LINHA` / `MAQUINA` | `Itapissuma` / `541` / `ECH541001` | Tags de identificação gravadas junto ao ponto no InfluxDB. |
+
 

@@ -1,0 +1,31 @@
+# Docker Compose separado para o Calibrador Sob Demanda (One-Shot)
+# Sem volumes relativos: pronto para colar direto no Portainer.
+# Pode ser iniciado/reiniciado independentemente sem parar o controlador-v4-opc.
+services:
+  calibrador-medidor-v4:
+    container_name: calibrador-medidor-v4
+    image: controlador-v4-opc:latest
+    restart: "no"
+    environment:
+      - PYTHONUNBUFFERED=1
+      - JANELA_DIAS=7
+      - INFLUX_URL=http://10.50.20.50:8086
+      - INFLUX_DB=soda
+      - MEASUREMENT_ORIGEM=itapissuma_541_v4_medidor
+      - MEASUREMENT_DESTINO=itapissuma_541_v4_calibracao
+      - FABRICA=Itapissuma
+      - LINHA=541
+      - MAQUINA=ECH541001
+    command: ["python", "calibrar_medidor_v4.py"]
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: 128M
+    networks:
+      - segue-network
+
+networks:
+  segue-network:
+    external:
+      name: segue-network

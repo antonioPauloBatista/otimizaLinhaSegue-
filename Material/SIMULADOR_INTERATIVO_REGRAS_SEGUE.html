@@ -81,13 +81,16 @@
       </div>
 
       <div class="header-actions">
-        <!-- BOTÃO DE IDIOMA (PT-BR / ESPAÑOL) -->
+        <!-- BOTÃO DE IDIOMA (PT-BR / ESPAÑOL / ENGLISH) -->
         <div class="lang-switch">
           <button class="lang-btn active" id="btnLangPt" onclick="setLanguage('pt')">
             <span>🇧🇷</span> PT-BR
           </button>
           <button class="lang-btn" id="btnLangEs" onclick="setLanguage('es')">
             <span>🇪🇸</span> Español
+          </button>
+          <button class="lang-btn" id="btnLangEn" onclick="setLanguage('en')">
+            <span>🇺🇸</span> English
           </button>
         </div>
 
@@ -348,15 +351,81 @@
         statusHighCrit: "Crítico (Lleno)",
         statusHigh: "Alto",
         statusEmpty: "Vacío"
+      },
+      en: {
+        title: "Interactive Simulator: Segue Rules",
+        subtitle: "Click the scenario buttons to see the mechanical reaction of machines, buffers, and bottles in real time",
+        liveBadge: "● Live Simulator",
+        controlsTitle: "👉 Select the Operational Scenario to Simulate:",
+        p0Badge: "Priority 0",
+        p0Title: "🟢 Normal Operation (100%)",
+        p0Sub: "Balanced line, continuous flow",
+        p5Badge: "Priority 5",
+        p5Title: "🟡 Infeed Starvation (< 26%)",
+        p5Sub: "Depalletizer stopped / draining",
+        p7Badge: "Priority 7",
+        p7Title: "🟠 Outfeed Accumulation (> 82%)",
+        p7Sub: "Pasteurizer jammed / backing up",
+        p1Badge: "Priority 1",
+        p1Title: "🔴 Pasteurizer Startup",
+        p1Sub: "PZ accelerating (> 30k CPH) - Cascade",
+        hystBadge: "Study",
+        hystTitle: "🔄 Hysteresis Demonstration",
+        hystSub: "See why the margin is 6%?",
+        teleHeader: "📊 Segue Telemetry (InfluxDB)",
+        priorityTag: "priority (Tag):",
+        fillerSpeed: "Filler Speed:",
+        buffersHeader: "📦 Physical Buffer Levels",
+        bufInTag: "Infeed Buffer (dsp_to_lle):",
+        statusIn: "Infeed Status:",
+        bufOutTag: "Outfeed Buffer (lle_to_pz):",
+        statusOut: "Outfeed Status:",
+        actionHeader: "🛠️ What Should the Operator Do?",
+        floorBadge: "SHOP FLOOR",
+        slidersTitle: "🎛️ Or test manually with the Sliders:",
+        sliderInLabel: "Infeed Buffer (dsp_to_lle):",
+        sliderOutLabel: "Outfeed Buffer (lle_to_pz):",
+        // Canvas Machine Labels
+        machineDsp: "DEPALLETIZER (DSP)",
+        machineLle: "FILLER (LLE)",
+        machinePz: "PASTEURIZER (PZ)",
+        bufInTitle: "INFEED BUFFER",
+        bufOutTitle: "OUTFEED BUFFER",
+        triggerP5: "P5 Trigger: < 26%",
+        triggerP7: "P7 Trigger: > 82%",
+        dspOk: "Running",
+        dspStop: "Stopped (Pallet Change)",
+        pzOk: "Running",
+        pzSlow: "Slow / Blocked",
+        pzStart: "Starting (> 30k CPH)",
+        // Operator Actions
+        actP0Title: "Priority 0: Normal Operation at 100%",
+        actP0Desc: "Balanced line. Infeed and outfeed conveyors in stable range. Segue maintains maximum design speed without cuts.",
+        actP5Title: "Priority 5: Infeed Bottle Starvation (< 26%)",
+        actP5Desc: "The filler smoothly reduced to 95% to AVOID a dry stop! RUSH TO THE DEPALLETIZER (DSP) to feed a pallet urgently!",
+        actP7Title: "Priority 7: Outfeed Accumulation (> 82%)",
+        actP7Desc: "The outfeed conveyor is full! The filler reduced to 95% to relieve pressure and prevent bottle breakage. RUSH TO THE PASTEURIZER (PZ) and clear the conveyors!",
+        actP1Title: "Priority 1: PZ Cascade Startup",
+        actP1Desc: "The Pasteurizer started up and is pulling bottles! Segue unlocked the outfeed to synchronize flow (Max duration: 30s). Operator MUST NOT interfere.",
+        actHystTitle: "Hysteresis Study: Buffer rose to 28%, why didn't it accelerate?",
+        actHystDesc: "Because the exit rule requires exceeding 32%! This prevents the machine from jerking on every 1% oscillation.",
+        statusNormal: "Balanced",
+        statusLowCrit: "Critical (Draining)",
+        statusHighCrit: "Critical (Filling)",
+        statusHigh: "High",
+        statusEmpty: "Empty"
       }
     };
 
     function setLanguage(lang) {
       currentLang = lang;
+      document.documentElement.lang = lang === 'pt' ? 'pt-BR' : (lang === 'es' ? 'es' : 'en');
       document.getElementById('btnLangPt').classList.toggle('active', lang === 'pt');
       document.getElementById('btnLangEs').classList.toggle('active', lang === 'es');
+      document.getElementById('btnLangEn').classList.toggle('active', lang === 'en');
 
       const t = i18n[lang];
+      document.title = t.title;
       document.getElementById('txtTitle').innerText = t.title;
       document.getElementById('txtSubtitle').innerText = t.subtitle;
       document.getElementById('txtLiveBadge').innerText = t.liveBadge;
@@ -408,8 +477,8 @@
     let priorityNum = 0;
     let blockName = "Nominal Speed";
     let pzSpeed = 80000;
-    let pzStatus = "Corriendo";
-    let dspStatus = "Corriendo";
+    let pzStateKey = "pzOk";
+    let dspStateKey = "dspOk";
 
     // Garrafas na Esteira
     const numBottles = 18;
@@ -431,31 +500,31 @@
       if (scen === 'p0') {
         bufIn = 55;
         bufOut = 40;
-        dspStatus = "Corriendo";
-        pzStatus = "Corriendo";
+        dspStateKey = "dspOk";
+        pzStateKey = "pzOk";
         pzSpeed = 80000;
       } else if (scen === 'p5') {
         bufIn = 18; // < 26%
         bufOut = 35;
-        dspStatus = currentLang === 'es' ? "Detenida (Cambio Pallet)" : "Detenida (Troca Pallet)";
-        pzStatus = "Corriendo";
+        dspStateKey = "dspStop";
+        pzStateKey = "pzOk";
       } else if (scen === 'p7') {
         bufIn = 60;
         bufOut = 88; // > 82%
-        dspStatus = "Corriendo";
-        pzStatus = currentLang === 'es' ? "Atascado / Obstruido" : "Empacado / Obstruído";
+        dspStateKey = "dspOk";
+        pzStateKey = "pzSlow";
         pzSpeed = 20000;
       } else if (scen === 'p1') {
         bufIn = 65;
         bufOut = 75; // >= 70%
-        dspStatus = "Corriendo";
-        pzStatus = currentLang === 'es' ? "Arrancando (> 30k CPH)" : "Partindo (> 30k CPH)";
+        dspStateKey = "dspOk";
+        pzStateKey = "pzStart";
         pzSpeed = 45000;
       } else if (scen === 'hyst') {
         bufIn = 28; // Já passou de 26%, mas ainda NÃO atingiu 32%!
         bufOut = 40;
-        dspStatus = "Corriendo";
-        pzStatus = "Corriendo";
+        dspStateKey = "dspOk";
+        pzStateKey = "pzOk";
       }
 
       document.getElementById('sliderIn').value = bufIn;
@@ -480,30 +549,30 @@
       document.getElementById('valBufOut').innerText = bufOut.toFixed(0) + "%";
 
       // 1. Prioridade 1 (Cascata PZ)
-      if (currentScenario === 'p1' || (pzStatus.includes("Arrancando") || pzStatus.includes("Partindo")) && bufOut >= 70) {
+      if (currentScenario === 'p1' || (pzStateKey === 'pzStart' && bufOut >= 70)) {
         priorityNum = 1;
-        blockName = currentLang === 'es' ? "Control en Cascada" : "Controle em Cascata";
+        blockName = currentLang === 'es' ? "Control en Cascada" : (currentLang === 'en' ? "Cascade Control" : "Controle em Cascata");
         setpoint = 95.0;
         updateActionBanner(t.actP1Title, t.actP1Desc, "#7f1d1d", "#ef4444", "#fecaca", "⚡");
       }
       // 2. Prioridade 5 (Falta Entrada < 26% com Histerese de saída > 32%)
       else if (bufIn < 26.0 || (priorityNum === 5 && bufIn < 32.0)) {
         priorityNum = 5;
-        blockName = "Velocidade Baixa - Falta DSP-LLE";
+        blockName = currentLang === 'es' ? "Velocidad Baja - Falta DSP-LLE" : (currentLang === 'en' ? "Low Speed - DSP-LLE Starvation" : "Velocidade Baixa - Falta DSP-LLE");
         setpoint = 95.0;
         updateActionBanner(t.actP5Title, t.actP5Desc, "#713f12", "#eab308", "#fef08a", "🚨");
       }
       // 3. Caso especial de estudo de Histerese
       else if (currentScenario === 'hyst') {
         priorityNum = 5;
-        blockName = currentLang === 'es' ? "Velocidad Baja - Falta DSP-LLE (Histéresis)" : "Velocidade Baixa - Falta DSP-LLE (Histerese)";
+        blockName = currentLang === 'es' ? "Velocidad Baja - Falta DSP-LLE (Histéresis)" : (currentLang === 'en' ? "Low Speed - DSP-LLE Starvation (Hysteresis)" : "Velocidade Baixa - Falta DSP-LLE (Histerese)");
         setpoint = 95.0;
         updateActionBanner(t.actHystTitle, t.actHystDesc, "#1e3a8a", "#38bdf8", "#bae6fd", "💡");
       }
       // 4. Prioridade 7 (Acúmulo Saída > 82% com Histerese de saída < 76%)
       else if (bufOut > 82.0 || (priorityNum === 7 && bufOut > 76.0)) {
         priorityNum = 7;
-        blockName = currentLang === 'es' ? "Velocidad Baja - Acumulación LLE-PZ" : "Velocidade Baixa - Acúmulo LLE-PZ";
+        blockName = currentLang === 'es' ? "Velocidad Baja - Acumulación LLE-PZ" : (currentLang === 'en' ? "Low Speed - LLE-PZ Accumulation" : "Velocidade Baixa - Acúmulo LLE-PZ");
         setpoint = 95.0;
         updateActionBanner(t.actP7Title, t.actP7Desc, "#7c2d12", "#f97316", "#fed7aa", "⚠️");
       }
@@ -519,10 +588,11 @@
 
       // Atualiza Telemetria
       document.getElementById('teleBlockName').innerText = blockName;
-      const pLabel = currentLang === 'es' ? 'Prioridad' : 'Prioridade';
+      const pLabel = currentLang === 'es' ? 'Prioridad' : (currentLang === 'en' ? 'Priority' : 'Prioridade');
       document.getElementById('telePriority').innerText = priorityNum + (priorityNum === 0 ? " (Normal)" : ` (${pLabel} ${priorityNum})`);
       document.getElementById('teleSetpoint').innerText = setpoint.toFixed(1) + " %";
-      document.getElementById('teleSpeed').innerText = speedCPH.toLocaleString('pt-BR') + " CPH";
+      const numLocale = currentLang === 'en' ? 'en-US' : 'pt-BR';
+      document.getElementById('teleSpeed').innerText = speedCPH.toLocaleString(numLocale) + " CPH";
 
       // Cores dos status
       document.getElementById('statusBufIn').innerText = bufIn < 26 ? t.statusLowCrit : (bufIn > 80 ? t.statusHigh : t.statusNormal);
@@ -551,19 +621,19 @@
       ctx.clearRect(0, 0, canvas.width, canvas.height);
 
       // 1. DESPALETIZADORA (DSP) - Esquerda
-      drawMachine(ctx, 40, 100, 140, 150, t.machineDsp, dspStatus, "#1e293b", "#3b82f6");
+      drawMachine(ctx, 40, 100, 140, 150, t.machineDsp, t[dspStateKey], dspStateKey === "dspOk", "#1e293b", "#3b82f6");
 
       // 2. BUFFER DE ENTRADA
-      drawBuffer(ctx, 220, 100, 190, 150, t.bufInTitle, "(dsp_to_lle)", bufIn, 26, t.triggerP5);
+      drawBuffer(ctx, 220, 100, 190, 150, t.bufInTitle, "(dsp_to_lle)", bufIn, 26, t.triggerP5, true);
 
       // 3. ENCHEDORA (LLE) - Centro
       drawFiller(ctx, 450, 80, 240, 190, setpoint, speedCPH, t.machineLle);
 
       // 4. BUFFER DE SAÍDA
-      drawBuffer(ctx, 730, 100, 190, 150, t.bufOutTitle, "(lle_to_pz)", bufOut, 82, t.triggerP7);
+      drawBuffer(ctx, 730, 100, 190, 150, t.bufOutTitle, "(lle_to_pz)", bufOut, 82, t.triggerP7, false);
 
       // 5. PASTEURIZADOR (PZ) - Direita
-      drawMachine(ctx, 960, 100, 150, 150, t.machinePz, pzStatus, "#1e293b", "#f97316");
+      drawMachine(ctx, 960, 100, 150, 150, t.machinePz, t[pzStateKey], pzStateKey === "pzOk", "#1e293b", "#f97316");
 
       // 6. ESTEIRA E GARRAFAS EM MOVIMENTO (Parte Inferior)
       drawConveyorAndBottles(ctx, 40, 290, 1070, 75);
@@ -571,7 +641,7 @@
       requestAnimationFrame(animate);
     }
 
-    function drawMachine(ctx, x, y, w, h, name, status, bg, border) {
+    function drawMachine(ctx, x, y, w, h, name, status, isOk, bg, border) {
       ctx.save();
       ctx.fillStyle = bg;
       ctx.strokeStyle = border;
@@ -583,7 +653,6 @@
       ctx.textAlign = "center";
       ctx.fillText(name, x + w / 2, y + 26);
 
-      const isOk = status.includes("Corriendo");
       ctx.fillStyle = isOk ? "#22c55e" : "#ef4444";
       ctx.font = "bold 11px sans-serif";
       ctx.fillText(status, x + w / 2, y + h - 20);
@@ -593,7 +662,7 @@
       ctx.restore();
     }
 
-    function drawBuffer(ctx, x, y, w, h, title, tag, pct, trigger, triggerLabel) {
+    function drawBuffer(ctx, x, y, w, h, title, tag, pct, trigger, triggerLabel, isInfeed) {
       ctx.save();
       ctx.fillStyle = "#0f172a";
       ctx.strokeStyle = "#334155";
@@ -619,8 +688,8 @@
 
       const fillW = barW * (pct / 100.0);
       let fillColor = "#22c55e";
-      if (title.includes("ENTRADA") && pct < 26) fillColor = "#ef4444";
-      if ((title.includes("SAÍDA") || title.includes("SALIDA")) && pct > 82) fillColor = "#f97316";
+      if (isInfeed && pct < 26) fillColor = "#ef4444";
+      if (!isInfeed && pct > 82) fillColor = "#f97316";
 
       ctx.fillStyle = fillColor;
       roundRect(ctx, barX, barY, fillW, barH, 6, true, false);
@@ -630,7 +699,7 @@
       ctx.fillText(pct.toFixed(0) + "%", x + w / 2, barY + 27);
 
       const trigX = barX + barW * (trigger / 100.0);
-      ctx.strokeStyle = title.includes("ENTRADA") ? "#ef4444" : "#f97316";
+      ctx.strokeStyle = isInfeed ? "#ef4444" : "#f97316";
       ctx.lineWidth = 2;
       ctx.setLineDash([4, 4]);
       ctx.beginPath();
@@ -639,7 +708,7 @@
       ctx.stroke();
       ctx.setLineDash([]);
 
-      ctx.fillStyle = title.includes("ENTRADA") ? "#fca5a5" : "#fdba74";
+      ctx.fillStyle = isInfeed ? "#fca5a5" : "#fdba74";
       ctx.font = "9px sans-serif";
       ctx.fillText(triggerLabel, x + w / 2, y + h - 14);
 
@@ -696,7 +765,7 @@
 
       ctx.fillStyle = "#38bdf8";
       ctx.font = "bold 17px sans-serif";
-      ctx.fillText(cph.toLocaleString('pt-BR') + " CPH", cx, y + h - 34);
+      ctx.fillText(cph.toLocaleString(currentLang === 'en' ? 'en-US' : 'pt-BR') + " CPH", cx, y + h - 34);
 
       ctx.fillStyle = isNominal ? "#34d399" : "#fbbf24";
       ctx.font = "bold 11px sans-serif";

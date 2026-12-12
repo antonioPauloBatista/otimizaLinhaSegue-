@@ -89,10 +89,10 @@
         "name": "measurement",
         "label": "Measurement",
         "type": "textbox",
-        "query": "equatorial_512_v4",
+        "query": "itapissuma_541_v4",
         "current": {
-          "text": "equatorial_512_v4",
-          "value": "equatorial_512_v4"
+          "text": "itapissuma_541_v4",
+          "value": "itapissuma_541_v4"
         },
         "hide": 2
       }

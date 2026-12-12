@@ -77,10 +77,10 @@
         "name": "measurement",
         "label": "Measurement",
         "type": "textbox",
-        "query": "equatorial_512_v4",
+        "query": "itapissuma_541_v4",
         "current": {
-          "text": "equatorial_512_v4",
-          "value": "equatorial_512_v4"
+          "text": "itapissuma_541_v4",
+          "value": "itapissuma_541_v4"
         },
         "hide": 2
       }
@@ -137,11 +137,11 @@
               "options": {
                 "0": {
                   "color": "dark-green",
-                  "text": "L512 | LIVRE"
+                  "text": "L541 | LIVRE"
                 },
                 "1": {
                   "color": "dark-red",
-                  "text": "L512 | TRAVADA"
+                  "text": "L541 | TRAVADA"
                 }
               }
             }
@@ -632,9 +632,9 @@
       }
     },
     {
-      "id": 11,
-      "type": "stat",
-      "title": "DPL512001 (Entrada)",
+      "id": 10,
+      "type": "bargauge",
+      "title": "B1 Pré-Entrada (🔴 <20% Falta)",
       "datasource": {
         "type": "influxdb",
         "uid": "${DS_INFLUXDB}"
@@ -642,7 +642,75 @@
       "gridPos": {
         "x": 0,
         "y": 3,
-        "w": 4,
+        "w": 3,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${DS_INFLUXDB}"
+          },
+          "rawQuery": true,
+          "query": "SELECT last(\"b1_pct\") FROM \"$measurement\" WHERE $timeFilter",
+          "resultFormat": "time_series"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "horizontal",
+        "displayMode": "lcd",
+        "valueMode": "color",
+        "showUnfilled": true,
+        "minVizWidth": 0,
+        "minVizHeight": 10
+      },
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "max": 100,
+          "unit": "percent",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 20
+              },
+              {
+                "color": "green",
+                "value": 32
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 11,
+      "type": "stat",
+      "title": "UIP541001 (Entrada)",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${DS_INFLUXDB}"
+      },
+      "gridPos": {
+        "x": 3,
+        "y": 3,
+        "w": 3,
         "h": 4
       },
       "targets": [
@@ -706,7 +774,7 @@
         "uid": "${DS_INFLUXDB}"
       },
       "gridPos": {
-        "x": 4,
+        "x": 6,
         "y": 3,
         "w": 3,
         "h": 4
@@ -768,15 +836,15 @@
     {
       "id": 13,
       "type": "stat",
-      "title": "ECH512001 (Real CPH)",
+      "title": "ECH541001 (Real CPH)",
       "datasource": {
         "type": "influxdb",
         "uid": "${DS_INFLUXDB}"
       },
       "gridPos": {
-        "x": 7,
+        "x": 9,
         "y": 3,
-        "w": 4,
+        "w": 3,
         "h": 4
       },
       "targets": [
@@ -840,7 +908,7 @@
         "uid": "${DS_INFLUXDB}"
       },
       "gridPos": {
-        "x": 11,
+        "x": 12,
         "y": 3,
         "w": 3,
         "h": 4
@@ -902,15 +970,15 @@
     {
       "id": 15,
       "type": "stat",
-      "title": "PZ512001 (Saída)",
+      "title": "PZ541001 (Saída)",
       "datasource": {
         "type": "influxdb",
         "uid": "${DS_INFLUXDB}"
       },
       "gridPos": {
-        "x": 14,
+        "x": 15,
         "y": 3,
-        "w": 4,
+        "w": 3,
         "h": 4
       },
       "targets": [
@@ -1036,7 +1104,7 @@
     {
       "id": 17,
       "type": "stat",
-      "title": "EPC512001 (Nominal)",
+      "title": "RT541001 (Nominal)",
       "datasource": {
         "type": "influxdb",
         "uid": "${DS_INFLUXDB}"
@@ -1347,7 +1415,7 @@
             "uid": "${DS_INFLUXDB}"
           },
           "rawQuery": true,
-          "query": "SELECT last(\"b2_pct\") AS \"b2_pct\", last(\"b3_pct\") AS \"b3_pct\", last(\"b4_pct\") AS \"b4_pct\", last(\"b1_pct\") AS \"b1_pct\" FROM \"$measurement\" WHERE $timeFilter GROUP BY time($__interval) fill(previous)",
+          "query": "SELECT last(\"b1_pct\") AS \"b1_pct\", last(\"b2_pct\") AS \"b2_pct\", last(\"b3_pct\") AS \"b3_pct\", last(\"b4_pct\") AS \"b4_pct\" FROM \"$measurement\" WHERE $timeFilter GROUP BY time($__interval) fill(previous)",
           "resultFormat": "time_series"
         }
       ],

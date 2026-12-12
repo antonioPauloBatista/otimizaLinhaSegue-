@@ -27,8 +27,8 @@ class ControladorVelocidadeV4:
                  banda_morta_cph=300.0,
                  fator_sprint=None,
                  velocidade_sprint_cph=None,
-                 margem_sprint_b2_liga=7.63,
-                 margem_sprint_b2_desliga=3.63,
+                 margem_sprint_b2_liga=24.80,
+                 margem_sprint_b2_desliga=2.00,
                  tempo_minimo_sprint_s=0.0,
                  alpha_ewma=None,
                  min_mod=None,
@@ -39,19 +39,19 @@ class ControladorVelocidadeV4:
         # Conforme diretriz de automação e segurança: NUNCA se utiliza a sobremarcha/sprint como base da rampa.
         self.vel_nom = float(velocidade_nominal)
         self.tem_b1 = bool(True)
-        self.b1_lim = float(23.69) if self.tem_b1 and 23.69 is not None else None
+        self.b1_lim = float(15.00) if self.tem_b1 and 15.00 is not None else None
         self.b2_lim = 25.00
-        self.b3_lim = 85.45
-        self.b4_lim = 91.59
-        self.rampa_b2 = 15.89
+        self.b3_lim = 82.37
+        self.b4_lim = 93.34
+        self.rampa_b2 = 15.88
         self.rampa_b3 = 20.00
-        self.antecip_b1 = float(5.00) if self.tem_b1 and 5.00 is not None else None
-        self.antecip_b4 = 15.00
+        self.antecip_b1 = float(9.25) if self.tem_b1 and 9.25 is not None else None
+        self.antecip_b4 = 14.78
         self.min_mod = float(min_mod) if min_mod is not None else 0.850
         self.min_mod_profundo = float(min_mod_profundo) if min_mod_profundo is not None else 0.722
         self.habilitar_modulacao_profunda = bool(habilitar_modulacao_profunda)
         self.limiar_b3_profundo = float(limiar_b3_ativacao_profunda) if limiar_b3_ativacao_profunda is not None else max(75.0, self.b3_lim)
-        self.peso_retomada = 0.100
+        self.peso_retomada = 0.370
         if velocidade_sprint_cph is not None and float(velocidade_sprint_cph) > 0:
             self.velocidade_sprint_cph = float(velocidade_sprint_cph)
             self.fator_sprint = self.velocidade_sprint_cph / float(self.vel_nom)
@@ -59,7 +59,7 @@ class ControladorVelocidadeV4:
             self.fator_sprint = float(fator_sprint)
             self.velocidade_sprint_cph = float(self.vel_nom) * self.fator_sprint
         else:
-            self.fator_sprint = float(1.000000)
+            self.fator_sprint = float(1.033333)
             self.velocidade_sprint_cph = float(self.vel_nom) * self.fator_sprint
         self.margem_sprint_b2_liga = float(margem_sprint_b2_liga)
         self.margem_sprint_b2_desliga = float(margem_sprint_b2_desliga)
@@ -378,8 +378,8 @@ class ControladorVelocidadeV4:
         # abaixo da velocidade nominal de projeto (ex.: operador rebaixou 5% na IHM por restrição
         # mecânica, qualidade ou embalagem, ou a máquina está em rampa de aceleração), o Sprint
         # é ESTRITAMENTE BLOQUEADO.
-        # Condição obrigatória: enchedora em regime nominal pleno (v_maquina >= 0.98 * v_nom).
-        trava_sprint_bloqueado = (v_maquina < 0.98 * v_nom)
+        # Condição obrigatória: enchedora em regime nominal pleno (v_maquina >= 0.995 * v_nom).
+        trava_sprint_bloqueado = (v_maquina < 0.995 * v_nom)
 
         # DESACOPLAMENTO INTELIGENTE DA TRAVA 3:
         # A saída está apta para sobrevelocidade se o buffer B3 estiver folgado (capacidade de absorção livre)
@@ -416,7 +416,7 @@ class ControladorVelocidadeV4:
                 (self.b2_f < b2_desliga) or
                 (self.b3_f > b3_desliga) or
                 (not saida_apta_sprint) or
-                (v_maquina < 0.98 * v_nom)
+                (v_maquina < 0.995 * v_nom)
             )
             # Desativação imediata para emergências críticas de processo (buffer vazio, saída entupida, desaceleração drástica).
             # Para desativação por histerese normal de B2/B3/v_out, se tempo_minimo_sprint_s > 0, exige o cumprimento do tempo mínimo de permanência (evita oscilação de 10-20s).

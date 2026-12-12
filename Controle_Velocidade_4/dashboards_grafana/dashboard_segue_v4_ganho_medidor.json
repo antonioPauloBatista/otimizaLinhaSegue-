@@ -66,10 +66,10 @@
         "label": "Measurement",
         "type": "textbox",
         "hide": 2,
-        "query": "equatorial_512_v4_medidor",
+        "query": "itapissuma_541_v4_medidor",
         "current": {
-          "text": "equatorial_512_v4_medidor",
-          "value": "equatorial_512_v4_medidor"
+          "text": "itapissuma_541_v4_medidor",
+          "value": "itapissuma_541_v4_medidor"
         }
       }
     ]

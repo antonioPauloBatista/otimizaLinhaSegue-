@@ -668,7 +668,7 @@ def test_trava_sprint_bloqueio_velocidade_rebaixada():
     - Se a enchedora estiver rodando abaixo da velocidade nominal (ex.: operador rebaixou 5%
       na IHM por restrição mecânica, operacional, qualidade da garrafa ou lubrificação de esteiras),
       o Sprint (sobrevelocidade) NUNCA deve ser acionado sob nenhuma hipótese.
-    - O Sprint só pode ser autorizado se a máquina estiver operando em velocidade plena (v_atual >= 0.98 * v_nom).
+    - O Sprint só pode ser autorizado se a máquina estiver operando em velocidade plena (v_atual >= 0.995 * v_nom).
     - Se o Sprint estiver ativo e a máquina cair para menos de 95% da nominal, deve haver CORTE IMEDIATO.
     """
     print("Testando Trava de Segurança do Sprint por Velocidade da Enchedora...")
@@ -732,22 +732,39 @@ def test_trava_sprint_bloqueio_velocidade_rebaixada():
     assert motivo_corte != 1, f"Motivo não pode ser Sprint após corte, obtido {motivo_corte}"
     print(f"  ✅ Corte Imediato do Sprint OK: Enchedora caiu para 55.000 CPH -> Sprint DESARMADO imediatamente!")
 
-    # 4. Caso 4: Tolerância de tacômetro industrial (98% a 100% em regime nominal)
-    # 59.200 CPH em linha de 60.000 CPH (~98.6%) representa flutuação normal de tacômetro
+    # 4. Caso 4: Bloqueio com 1% abaixo (99%) vs Tolerância de tacômetro industrial (>= 99.5%)
+    # 59.400 CPH em linha de 60.000 CPH (99.0%) deve BLOQUEAR o Sprint (operador baixou 1% na IHM)
+    ctrl_99 = ControladorVelocidadeV4(
+        velocidade_nominal=vel_nom,
+        fator_sprint=fator_sprint,
+        v_atual_inicial=59400.0
+    )
+    v_99, m_99 = ctrl_99.calcular_velocidade(
+        b1=50, b2=80, b3=20, b4=50,
+        v_in=vel_nom, v_out=vel_nom,
+        v_atual=59400.0,
+        delta_t_s=30.0,
+        retornar_motivo=True
+    )
+    assert ctrl_99.sprint_ativo is False, "Redução de 1% (99.0%) na IHM deve bloquear o Sprint!"
+    assert v_99 <= vel_nom and m_99 != 1, f"Setpoint não deve entrar em Sprint com 99.0%, obtido v={v_99}, m={m_99}"
+    print(f"  ✅ Bloqueio 1% Abaixo OK: Leitura de 59.400 CPH (99.0%) bloqueia Sprint conforme regra.")
+
+    # 59.800 CPH em linha de 60.000 CPH (~99.67%) representa flutuação normal em 100% nominal
     ctrl_tol = ControladorVelocidadeV4(
         velocidade_nominal=vel_nom,
         fator_sprint=fator_sprint,
-        v_atual_inicial=59200.0
+        v_atual_inicial=59800.0
     )
     v_tol, m_tol = ctrl_tol.calcular_velocidade(
         b1=50, b2=80, b3=20, b4=50,
         v_in=vel_nom, v_out=vel_nom,
-        v_atual=59200.0,
+        v_atual=59800.0,
         delta_t_s=30.0,
         retornar_motivo=True
     )
-    assert ctrl_tol.sprint_ativo is True, "Flutuação normal de tacômetro (98.6%) não deveria bloquear Sprint!"
-    print(f"  ✅ Tolerância de Tacômetro OK: Leitura de 59.200 CPH (98.6%) autoriza Sprint normalmente.")
+    assert ctrl_tol.sprint_ativo is True, "Flutuação normal de tacômetro (99.67%) não deveria bloquear Sprint!"
+    print(f"  ✅ Tolerância de Tacômetro OK: Leitura de 59.800 CPH (99.67%) autoriza Sprint normalmente.")
 
 def test_topologia_sem_b1_sprint_desbloqueado():
     """Valida que quando tem_b1=False, o Sprint funciona perfeitamente sem âncora de B1."""

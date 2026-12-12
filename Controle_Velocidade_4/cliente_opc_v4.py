@@ -78,6 +78,8 @@ class EstadoLinha:
         self.heartbeat_counter = 0
         self.total_eventos_recebidos = 0
         self.ultima_atualizacao = datetime.datetime.now()
+        self.subscricao_falhou = False
+        self.motivo_falha_subscricao = ""
 
 
 class SubscricaoHandler:
@@ -107,6 +109,15 @@ class SubscricaoHandler:
         try:
             node_str = node.nodeid.to_string()
             tag_original = self.mapa_nos_para_tags.get(node_str, node_str)
+
+            # Validação de StatusCode OPC UA (inspirada no segue-subscriber): ignora e loga BadStatus/None
+            val_obj = getattr(getattr(data, "monitored_item", None), "Value", None)
+            status_obj = getattr(val_obj, "StatusCode", None) or getattr(val_obj, "StatusCode_", None)
+            status_val = getattr(status_obj, "value", 0) if status_obj is not None else 0
+            if status_val != 0 or val is None:
+                logger.warning(f"[OPC SUBSCRIBER BAD_STATUS] tag='{tag_original}' status=0x{int(status_val):08X} valor={val}")
+                return
+
             self.estado.total_eventos_recebidos += 1
             self.estado.ultima_atualizacao = datetime.datetime.now()
 
@@ -148,22 +159,27 @@ class SubscricaoHandler:
             if self.gerenciador_buffers.atualizar_valor_sensor(tag_original, val):
                 return
 
-            # 2. Verifica se é tag de velocidade de máquina
+            # 2. Verifica se é tag de velocidade de máquina (ifs independentes caso duas tags compartilhem NodeID)
             if tag_original == self.tag_vin or node_str == self.tag_vin:
-                self.estado.v_in = float(val) if val is not None else self.estado.v_nominal
-            elif tag_original == self.tag_vatual or node_str == self.tag_vatual:
-                self.estado.v_atual = float(val) if val is not None else self.estado.v_nominal
-            elif tag_original == self.tag_vout or node_str == self.tag_vout:
-                self.estado.v_out = float(val) if val is not None else self.estado.v_nominal
-            elif self.tag_sem_controle and (tag_original == self.tag_sem_controle or node_str == self.tag_sem_controle):
-                self.estado.v_sem_controle = float(val) if val is not None else self.estado.v_nominal
+                self.estado.v_in = float(val)
+            if tag_original == self.tag_vatual or node_str == self.tag_vatual:
+                self.estado.v_atual = float(val)
+            if tag_original == self.tag_vout or node_str == self.tag_vout:
+                self.estado.v_out = float(val)
+            if self.tag_sem_controle and (tag_original == self.tag_sem_controle or node_str == self.tag_sem_controle):
+                self.estado.v_sem_controle = float(val)
 
         except Exception as e:
             logger.error(f"Erro no processamento da notificação DataChange: {e}")
 
     def status_change_notification(self, status: Any):
-        """Callback acionado se o status da subscrição mudar."""
-        pass
+        """Callback acionado se o status da subscrição mudar; força reconexão se houver falha."""
+        logger.warning(f"[OPC SUBSCRIBER STATUS_CHANGE] status={status}")
+        st_obj = getattr(status, "Status", status)
+        st_val = getattr(st_obj, "value", 0)
+        if st_val != 0:
+            self.estado.subscricao_falhou = True
+            self.estado.motivo_falha_subscricao = f"StatusChange 0x{int(st_val):08X} ({st_obj})"
 
     def event_notification(self, event: Any):
         """Callback acionado para eventos gerais OPC UA."""
@@ -596,11 +612,17 @@ class ClienteOPCV4:
         # 5. Tag de Trava de Entrada de garrafas (telemetria cadastrada no config_opc_v4.json)
         self.tag_trava_entrada = str(cfg_maq.get("tag_trava_entrada", "")).strip()
         env_trava_inv = _get_env("TRAVA_ENTRADA_INVERTIDA")
-        if env_trava_inv is not None:
+        if env_trava_inv is not None and env_trava_inv.strip() != "":
             self.trava_entrada_invertida = env_trava_inv.strip().lower() in ["true", "1", "yes", "sim"]
-            cfg_maq["trava_entrada_invertida"] = self.trava_entrada_invertida
         else:
-            self.trava_entrada_invertida = bool(cfg_maq.get("trava_entrada_invertida", False))
+            cfg_tel_tmp = self.config.get("telemetria_influx", self.config.get("telemetria_grafana", {}))
+            sinal_trava_aberta = cfg_tel_tmp.get("sinal_trava_aberta", 0)
+            try:
+                trava_aberta_1 = int(sinal_trava_aberta) == 1
+            except (TypeError, ValueError):
+                trava_aberta_1 = str(sinal_trava_aberta).strip().lower() in ["true", "1", "yes", "sim"]
+            self.trava_entrada_invertida = bool(cfg_maq.get("trava_entrada_invertida", False)) or trava_aberta_1
+        cfg_maq["trava_entrada_invertida"] = self.trava_entrada_invertida
         if self.tag_trava_entrada:
             pol_txt = "INVERTIDA (1=Aberta, 0=Fechada -> normaliza p/ 0=Aberta)" if self.trava_entrada_invertida else "PADRÃO (0=Aberta, 1=Fechada)"
             logger.info(f"🔒 Telemetria de 'Trava de Entrada' configurada via JSON na tag: '{self.tag_trava_entrada}' | Polaridade: {pol_txt}")
@@ -651,6 +673,12 @@ class ClienteOPCV4:
                     f"(limiar_parada={self.medidor_ganho.limiar_parada_cph:.0f} CPH | "
                     f"delta_min={delta_min_med:.1f} gf)"
                 )
+            try:
+                from gravador_grafana_v4 import sincronizar_dashboards_grafana
+                med_med_sync = self.gravador_medidor.measurement_destino if self.gravador_medidor else f"{self.gravador_grafana.measurement_destino}_medidor"
+                sincronizar_dashboards_grafana(DIRETORIO_ATUAL, self.gravador_grafana.measurement_destino, med_med_sync)
+            except Exception as e_dash:
+                logger.debug(f"[Dashboards Grafana] Sincronização ignorada: {e_dash}")
         else:
             logger.info("[Telemetria InfluxDB] Desativada por configuração.")
 
@@ -787,11 +815,31 @@ class ClienteOPCV4:
                 self.estado.trava_entrada = None
                 logger.warning(f"Não foi possível ler/inscrever tag_trava_entrada '{tag_trava}': {e}")
 
+        self._subscription = subscription
+        self._nos_pendentes_subscricao: list[Node] = []
         if nos_para_inscrever:
-            await subscription.subscribe_data_change(nos_para_inscrever)
-            logger.info(f"Subscrição (DataChange) ativada para {len(nos_para_inscrever)} tags da linha.")
+            self._nos_pendentes_subscricao = await self._inscrever_nos(nos_para_inscrever, inicial=True)
         else:
             logger.warning("Nenhuma tag válida encontrada para subscrição.")
+
+    async def _inscrever_nos(self, nos: list[Node], inicial: bool = False) -> list[Node]:
+        """Assina uma lista de nós OPC UA e retorna apenas os que falharam para retentativa."""
+        if not self._subscription or not nos:
+            return []
+        resultados_sub = await self._subscription.subscribe_data_change(nos)
+        pendentes: list[Node] = []
+        if isinstance(resultados_sub, (list, tuple)):
+            for no_sub, res_sub in zip(nos, resultados_sub):
+                if isinstance(res_sub, Exception) or (hasattr(res_sub, "is_good") and not res_sub.is_good()):
+                    tag_nome = self.mapa_nos_para_tags.get(no_sub.nodeid.to_string(), no_sub.nodeid.to_string())
+                    pendentes.append(no_sub)
+                    logger.error(f"[OPC SUBSCRIBER ERRO] Falha ao assinar tag '{tag_nome}': {res_sub} (ficará tentando)")
+        ok_sub = len(nos) - len(pendentes)
+        if inicial:
+            logger.info(f"Subscrição (DataChange) ativada: {ok_sub}/{len(nos)} tags assinadas com sucesso.")
+        elif ok_sub > 0:
+            logger.info(f"[OPC SUBSCRIBER] {ok_sub}/{len(nos)} tag(s) pendente(s) re-assinada(s) com sucesso.")
+        return pendentes
 
     async def _escrever_valor_node(self, node, val: ua.Variant):
         """
@@ -1019,6 +1067,15 @@ class ClienteOPCV4:
 
         while self.running:
             try:
+                if self.estado.subscricao_falhou:
+                    motivo_sub = self.estado.motivo_falha_subscricao or "StatusChange ruim"
+                    self.estado.subscricao_falhou = False
+                    self.estado.motivo_falha_subscricao = ""
+                    raise ConnectionError(f"Subscrição OPC UA falhou ({motivo_sub}). Reiniciando conexão...")
+
+                if getattr(self, "_nos_pendentes_subscricao", None):
+                    self._nos_pendentes_subscricao = await self._inscrever_nos(self._nos_pendentes_subscricao)
+
                 inicio_ciclo = asyncio.get_event_loop().time()
                 agora_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
@@ -1228,6 +1285,8 @@ class ClienteOPCV4:
         while self.running:
             try:
                 self._tipo_sp_cache = None
+                self.estado.subscricao_falhou = False
+                self.estado.motivo_falha_subscricao = ""
                 self.mapa_nos_para_tags.clear()
                 await self._conectar_e_inscrever()
 

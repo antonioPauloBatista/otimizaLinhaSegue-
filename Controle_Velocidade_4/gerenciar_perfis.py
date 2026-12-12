@@ -188,12 +188,28 @@ def comando_ativar(args):
         shutil.copy2(c_func, os.path.join(BASE_DIR, "funcao_controle_v4.py"))
         copiados += 1
 
-    # 2. Atualiza perfil_ativo.json
+    # 2. Atualiza perfil_ativo.json e sincroniza dashboards Grafana
     definir_perfil_ativo(unidade, linha)
+    med_dest = normalizar_nome_tabela(unidade, linha, "_v4")
+    med_med = f"{med_dest}_medidor"
+    c_opc_raiz = os.path.join(BASE_DIR, "config_opc_v4.json")
+    if os.path.exists(c_opc_raiz):
+        try:
+            with open(c_opc_raiz, "r", encoding="utf-8") as f_opc:
+                tel_opc = json.load(f_opc).get("telemetria_influx", {})
+            med_dest = tel_opc.get("measurement_destino") or med_dest
+            med_med = tel_opc.get("measurement_medidor") or f"{med_dest}_medidor"
+        except Exception:
+            pass
+    try:
+        from gravador_grafana_v4 import sincronizar_dashboards_grafana
+        sincronizar_dashboards_grafana(BASE_DIR, med_dest, med_med, pasta_saida=pasta_saida if os.path.isdir(pasta_saida) else None)
+    except Exception as e_dash:
+        print(f"⚠️ Aviso ao sincronizar dashboards Grafana: {e_dash}")
 
     print(f"✅ Perfil ativado com sucesso: {unidade} (Linha {linha})")
     print(f"   • Tabela InfluxDB Leitura : '{normalizar_nome_tabela(unidade, linha)}'")
-    print(f"   • Tabela InfluxDB Escrita : '{normalizar_nome_tabela(unidade, linha, '_v4')}'")
+    print(f"   • Tabela InfluxDB Escrita : '{med_dest}' / '{med_med}'")
     print(f"   • Arquivos sincronizados na raiz: {copiados}")
     print("   • O ambiente local e o container Docker já podem executar este perfil.")
 
@@ -243,7 +259,9 @@ def comando_criar(args):
             opc_data["identificacao_linha"]["fabrica"] = unidade
             opc_data["identificacao_linha"]["linha"] = str(linha)
         if "telemetria_influx" in opc_data:
-            opc_data["telemetria_influx"]["measurement_destino"] = normalizar_nome_tabela(unidade, linha, "_v4")
+            med_dest_novo = normalizar_nome_tabela(unidade, linha, "_v4")
+            opc_data["telemetria_influx"]["measurement_destino"] = med_dest_novo
+            opc_data["telemetria_influx"]["measurement_medidor"] = f"{med_dest_novo}_medidor"
         with open(os.path.join(p_entrada, "config_opc_v4.json"), "w", encoding="utf-8") as f:
             json.dump(opc_data, f, indent=2, ensure_ascii=False)
 

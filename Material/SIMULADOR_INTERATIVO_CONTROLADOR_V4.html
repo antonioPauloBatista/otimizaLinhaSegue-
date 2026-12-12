@@ -1,0 +1,859 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Simulador Interativo: Controlador Fuzzy V4 (Buffers & Modulação)</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+    body { background-color: #0b0f19; color: #f8fafc; padding: 16px; display: flex; flex-direction: column; align-items: center; }
+    .container { max-width: 1220px; width: 100%; }
+
+    /* Header */
+    .header { background: linear-gradient(135deg, #1e293b, #0f172a); border: 2px solid #3b82f6; border-radius: 12px; padding: 14px 20px; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center; box-shadow: 0 10px 25px rgba(0,0,0,0.5); flex-wrap: wrap; gap: 10px; }
+    .header-left h1 { font-size: 20px; color: #60a5fa; text-transform: uppercase; letter-spacing: 0.8px; }
+    .header-left p { font-size: 12.5px; color: #94a3b8; margin-top: 3px; }
+    .header-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .lang-switch { display: flex; background: #0f172a; border: 1px solid #334155; border-radius: 8px; overflow: hidden; }
+    .lang-btn { background: transparent; border: none; padding: 6px 12px; color: #94a3b8; font-size: 12px; font-weight: bold; cursor: pointer; transition: 0.2s; }
+    .lang-btn.active { background: #2563eb; color: #ffffff; }
+    .btn-action { background: #0f172a; color: #e2e8f0; border: 1.5px solid #475569; padding: 7px 13px; border-radius: 8px; font-size: 12px; font-weight: bold; cursor: pointer; transition: 0.2s; }
+    .btn-action:hover { border-color: #60a5fa; color: #ffffff; }
+    .btn-action.running { background: #064e3b; border-color: #10b981; color: #a7f3d0; }
+
+    /* Painel Rápido de Cenários (Buffers) */
+    .presets-bar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+    .preset-btn { background: #1e293b; border: 1.5px solid #334155; color: #e2e8f0; padding: 8px 14px; border-radius: 8px; font-size: 12px; font-weight: bold; cursor: pointer; transition: 0.2s; }
+    .preset-btn:hover { border-color: #60a5fa; transform: translateY(-1px); }
+    .preset-btn.active { border-color: #38bdf8; background: #1e3a8a; color: #bae6fd; }
+
+    /* Sliders dos Buffers */
+    .buffers-panel { background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 14px 18px; margin-bottom: 14px; }
+    .buffers-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; flex-wrap: wrap; gap: 8px; }
+    .buffers-header span { font-size: 12px; font-weight: bold; color: #facc15; text-transform: uppercase; }
+    .buffers-header small { font-size: 11px; color: #94a3b8; }
+    .sliders-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+    .slider-card { background: #0f172a; border: 1px solid #334155; border-radius: 8px; padding: 10px 14px; }
+    .slider-card label { display: flex; justify-content: space-between; font-size: 12px; font-weight: bold; color: #e2e8f0; margin-bottom: 6px; }
+    .slider-card input[type="range"] { width: 100%; accent-color: #38bdf8; cursor: pointer; }
+    .slider-meta { display: flex; justify-content: space-between; font-size: 10.5px; color: #64748b; margin-top: 4px; }
+
+    /* Visualização Buffers + Enchedora + Gráfico */
+    .canvas-card { background: #0f172a; border: 2px solid #334155; border-radius: 12px; padding: 12px; margin-bottom: 14px; box-shadow: 0 10px 30px rgba(0,0,0,0.6); }
+    canvas { width: 100%; display: block; border-radius: 8px; }
+
+    /* Dashboard Inferior */
+    .dashboard-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+    .tele-card { background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 14px 16px; }
+    .tele-card h4 { font-size: 11.5px; text-transform: uppercase; color: #94a3b8; margin-bottom: 10px; display: flex; justify-content: space-between; }
+    .tele-row { display: flex; justify-content: space-between; font-size: 12.5px; border-bottom: 1px solid #334155; padding-bottom: 5px; margin-bottom: 6px; }
+    .tele-label { color: #cbd5e1; }
+    .tele-val { font-weight: bold; color: #38bdf8; }
+
+    .weight-row { margin-bottom: 7px; }
+    .weight-head { display: flex; justify-content: space-between; font-size: 11px; color: #cbd5e1; margin-bottom: 2px; }
+    .weight-bar-bg { background: #0f172a; height: 8px; border-radius: 4px; overflow: hidden; }
+    .weight-bar-fill { height: 100%; transition: width 0.15s ease; border-radius: 4px; }
+
+    .action-banner { border-radius: 10px; padding: 12px 14px; display: flex; align-items: flex-start; gap: 12px; border: 1px solid; }
+    .action-icon { font-size: 26px; flex-shrink: 0; }
+    .action-text h3 { font-size: 14px; margin-bottom: 4px; }
+    .action-text p { font-size: 12px; line-height: 1.4; }
+  </style>
+</head>
+<body>
+
+  <div class="container">
+
+    <!-- HEADER -->
+    <div class="header">
+      <div class="header-left">
+        <h1 id="txtTitle">Simulador Controlador Fuzzy V4 — Buffers & Modulação</h1>
+        <p id="txtSubtitle">Ajuste apenas os buffers e acompanhe a modulação fuzzy subindo e descendo com a rampa mecânica em tempo real</p>
+      </div>
+      <div class="header-actions">
+        <button class="btn-action" id="btnAutoDemo" onclick="toggleAutoDemo()">▶ Ciclo Automático (Subida/Descida)</button>
+        <button class="btn-action" onclick="resetSim()" id="btnReset">↺ Resetar</button>
+        <div class="lang-switch">
+          <button class="lang-btn active" id="btnLangPt" onclick="setLanguage('pt')">🇧🇷 PT</button>
+          <button class="lang-btn" id="btnLangEs" onclick="setLanguage('es')">🇪🇸 ES</button>
+          <button class="lang-btn" id="btnLangEn" onclick="setLanguage('en')">🇺🇸 EN</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ATALHOS RÁPIDOS DE BUFFER -->
+    <div class="presets-bar">
+      <button class="preset-btn active" onclick="applyPreset('normal')" id="preNormal">🟢 Tudo Normal (100%)</button>
+      <button class="preset-btn" onclick="applyPreset('b2_low')" id="preB2">🟡 Secando B2 (&lt; 25%)</button>
+      <button class="preset-btn" onclick="applyPreset('b3_high')" id="preB3">🟠 Enchendo B3 (&gt; 85.45%)</button>
+      <button class="preset-btn" onclick="applyPreset('b3_crit')" id="preB3Crit">🔴 B3 Crítico (&gt; 90% · Estágio 2)</button>
+      <button class="preset-btn" onclick="applyPreset('conflict')" id="preConflict">⚠️ Conflito B2 + B3</button>
+    </div>
+
+    <!-- SLIDERS APENAS DOS BUFFERS -->
+    <div class="buffers-panel">
+      <div class="buffers-header">
+        <span id="txtBuffersTitle">🎛️ Níveis dos Buffers da Linha:</span>
+        <label style="font-size:11.5px; color:#38bdf8; cursor:pointer; display:flex; align-items:center; gap:6px;">
+          <input type="checkbox" id="chkPhysics" checked>
+          <span id="txtPhysicsLbl">Simular Física da Linha (ECI/PZ alteram B2 e B3 automaticamente)</span>
+        </label>
+        <small id="txtRampNote">Rampa V4: Descida rápida (10s) · Subida suave (30s) · Nominal: 60.000 CPH</small>
+      </div>
+      <div class="sliders-grid">
+        <div class="slider-card">
+          <label><span id="txtSlB1">B1 (Entrada DPL→ECI)</span><span id="lblB1">60%</span></label>
+          <input type="range" id="sliderB1" min="0" max="100" value="60" oninput="onSliderChange()">
+          <div class="slider-meta"><span id="txtMetaB1">Alerta &lt; 23.69%</span><span id="lblB1f">EWMA: 60.0%</span></div>
+        </div>
+        <div class="slider-card">
+          <label><span id="txtSlB2">B2 (Entrada ECI→LLE)</span><span id="lblB2">55%</span></label>
+          <input type="range" id="sliderB2" min="0" max="100" value="55" oninput="onSliderChange()">
+          <div class="slider-meta"><span id="txtMetaB2">Gatilho &lt; 25.0%</span><span id="lblB2f">EWMA: 55.0%</span></div>
+        </div>
+        <div class="slider-card">
+          <label><span id="txtSlB3">B3 (Saída LLE→PZ)</span><span id="lblB3">40%</span></label>
+          <input type="range" id="sliderB3" min="0" max="100" value="40" oninput="onSliderChange()">
+          <div class="slider-meta"><span id="txtMetaB3">Gatilho &gt; 85.45%</span><span id="lblB3f">EWMA: 40.0%</span></div>
+        </div>
+        <div class="slider-card">
+          <label><span id="txtSlB4">B4 (Saída Pós-PZ)</span><span id="lblB4">45%</span></label>
+          <input type="range" id="sliderB4" min="0" max="100" value="45" oninput="onSliderChange()">
+          <div class="slider-meta"><span id="txtMetaB4">Alerta &gt; 91.59%</span><span id="lblB4f">EWMA: 45.0%</span></div>
+        </div>
+        <div class="slider-card">
+          <label><span id="txtSlVin">ECI (v_in Entrada)</span><span id="lblVin">60.000 CPH</span></label>
+          <input type="range" id="sliderVin" min="0" max="86000" step="1000" value="60000" oninput="onSliderChange()">
+          <div class="slider-meta"><span>0 CPH</span><span id="txtMetaVin">86.000 CPH (Nominal ~60k)</span></div>
+        </div>
+        <div class="slider-card">
+          <label><span id="txtSlVout">Pasteurizador (v_out Saída)</span><span id="lblVout">63.000 CPH</span></label>
+          <input type="range" id="sliderVout" min="0" max="70000" step="500" value="63000" oninput="onSliderChange()">
+          <div class="slider-meta"><span>0 CPH</span><span id="txtMetaVout">70.000 CPH (Real ~62.7k)</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- CANVAS 1: BUFFERS + ENCHEDORA -->
+    <div class="canvas-card">
+      <canvas id="lineCanvas" width="1180" height="210"></canvas>
+    </div>
+
+    <!-- CANVAS 2: GRÁFICO DA MODULAÇÃO DESCENDO E SUBINDO -->
+    <div class="canvas-card">
+      <canvas id="chartCanvas" width="1180" height="230"></canvas>
+    </div>
+
+    <!-- DASHBOARD -->
+    <div class="dashboard-grid">
+      <div class="tele-card">
+        <h4><span id="txtTeleHead">⚙️ Modulação Fuzzy V4</span> <span style="color:#10b981;">EWMA α=0.65</span></h4>
+        <div class="tele-row">
+          <span class="tele-label" id="txtTargetLbl">Alvo Fuzzy Instantâneo:</span>
+          <span class="tele-val" id="valAlvo">60.000 CPH (100.0%)</span>
+        </div>
+        <div class="tele-row">
+          <span class="tele-label" id="txtActualLbl">Velocidade Atual (Rampada):</span>
+          <span class="tele-val" id="valAtual" style="color:#22c55e;">60.000 CPH (100.0%)</span>
+        </div>
+        <div class="tele-row">
+          <span class="tele-label" id="txtRampDirLbl">Estado da Rampa:</span>
+          <span class="tele-val" id="valRampDir">Estável</span>
+        </div>
+        <div class="tele-row" style="border-bottom:none; margin-bottom:0;">
+          <span class="tele-label">motivo_id:</span>
+          <span class="tele-val" id="valMotivo">0 · NORMAL_FULL</span>
+        </div>
+      </div>
+
+      <div class="tele-card">
+        <h4><span id="txtWeightsHead">🧠 Pesos Ativos (Takagi-Sugeno)</span> <span>FUZZY</span></h4>
+        <div class="weight-row">
+          <div class="weight-head"><span>w_normal (100%)</span><span id="wNormVal">1.00</span></div>
+          <div class="weight-bar-bg"><div class="weight-bar-fill" id="wNormBar" style="width:100%; background:#10b981;"></div></div>
+        </div>
+        <div class="weight-row">
+          <div class="weight-head"><span id="txtWB2">b2_baixo (Falta B2 → 85%)</span><span id="wB2Val">0.00</span></div>
+          <div class="weight-bar-bg"><div class="weight-bar-fill" id="wB2Bar" style="width:0%; background:#eab308;"></div></div>
+        </div>
+        <div class="weight-row">
+          <div class="weight-head"><span id="txtWB3">w_saida_leve (Acúmulo B3 → 85%)</span><span id="wB3Val">0.00</span></div>
+          <div class="weight-bar-bg"><div class="weight-bar-fill" id="wB3Bar" style="width:0%; background:#f97316;"></div></div>
+        </div>
+        <div class="weight-row" style="margin-bottom:0;">
+          <div class="weight-head"><span id="txtWProf">w_mod_profunda (B3 Crítico → 72.2%)</span><span id="wProfVal">0.00</span></div>
+          <div class="weight-bar-bg"><div class="weight-bar-fill" id="wProfBar" style="width:0%; background:#ef4444;"></div></div>
+        </div>
+      </div>
+
+      <div class="tele-card">
+        <h4><span id="txtDiagHead">🛠️ Diagnóstico do Controlador</span> <span id="valMaq">LINHA OK</span></h4>
+        <div id="actionBox" class="action-banner" style="background:#064e3b; border-color:#10b981;">
+          <div class="action-icon" id="actionIcon">✅</div>
+          <div class="action-text">
+            <h3 id="actionTitle" style="color:#a7f3d0;">0 · NORMAL_FULL</h3>
+            <p id="actionDesc" style="color:#e2e8f0;">Buffers em faixa saudável. Enchedora operando a 100% nominal.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    // =========================================================================
+    // PARÂMETROS V4 (parametros_controle_v4.json + funcao_controle_v4.py)
+    // =========================================================================
+    const P = {
+      vel_nom: 60000.0,
+      b1_lim: 23.69,
+      b2_lim: 25.00,
+      b3_lim: 85.45,
+      b4_lim: 91.59,
+      rampa_b2: 15.89,
+      rampa_b3: 20.00,
+      antecip_b1: 5.00,
+      antecip_b4: 15.00,
+      min_mod: 0.850,
+      min_mod_profundo: 0.722,
+      alpha_ewma: 0.65,
+      banda_morta: 300.0,
+      tempo_rampa_subida_s: 30.0, // 2.000 CPH/s
+      tempo_rampa_descida_s: 10.0 // 6.000 CPH/s
+    };
+
+    const MOTIVOS = {
+      0:  { cod: "NORMAL_FULL", pt: "Buffers em faixa saudável. Enchedora operando a 100% nominal.", es: "Buffers en rango saludable. Llenadora operando al 100% nominal.", en: "Buffers in healthy range. Filler operating at 100% nominal.", maq: "LINHA OK", icon: "✅", bg: "#064e3b", border: "#10b981", col: "#a7f3d0" },
+      10: { cod: "FALTA_ENTRADA_B2", pt: "Buffer B2 abaixo de 25%. Modulação fuzzy reduzindo para proteger contra parada no seco.", es: "Buffer B2 bajo 25%. Modulación fuzzy reduciendo para evitar parada en seco.", en: "Buffer B2 below 25%. Fuzzy modulation reducing to protect against dry stop.", maq: "ENTRADA B2", icon: "🟡", bg: "#713f12", border: "#eab308", col: "#fef08a" },
+      20: { cod: "ACUMULO_SAIDA_B3", pt: "Buffer B3 acima de 85.45%. Modulação reduzindo para aliviar saída da enchedora.", es: "Buffer B3 sobre 85.45%. Modulación reduciendo para aliviar salida.", en: "Buffer B3 above 85.45%. Modulation reducing to relieve filler outfeed.", maq: "SAÍDA B3", icon: "🟠", bg: "#7c2d12", border: "#f97316", col: "#fed7aa" },
+      26: { cod: "GARGALO_CRITICO_ESTAGIO2", pt: "B3 crítico (>85.45%). Estágio 2 ativo reduzindo até 72.2% (43.320 CPH).", es: "B3 crítico (>85.45%). Etapa 2 activa reduciendo hasta 72.2%.", en: "Critical B3 (>85.45%). Stage 2 active reducing down to 72.2% (43,320 CPH).", maq: "SAÍDA CRÍTICA", icon: "🔴", bg: "#7f1d1d", border: "#ef4444", col: "#fecaca" },
+      30: { cod: "CONFLITO_ENTRADA_SAIDA", pt: "Falta em B2 e acúmulo em B3 simultâneos.", es: "Falta en B2 y acumulación en B3 simultáneos.", en: "Simultaneous starvation in B2 and accumulation in B3.", maq: "B2 + B3", icon: "⚠️", bg: "#7f1d1d", border: "#ef4444", col: "#fecaca" },
+      40: { cod: "FEEDFORWARD_ALERTA_B1", pt: "B1 em nível crítico na entrada.", es: "B1 en nivel crítico en entrada.", en: "B1 at critical level on infeed.", maq: "B1 (DPL)", icon: "🔵", bg: "#164e63", border: "#22d3ee", col: "#cffafe" },
+      50: { cod: "FEEDFORWARD_ALERTA_B4", pt: "B4 em alerta de acúmulo com B3 elevado.", es: "B4 en alerta de acumulación con B3 elevado.", en: "B4 in accumulation alert with elevated B3.", maq: "B4 (PÓS-PZ)", icon: "🔵", bg: "#164e63", border: "#22d3ee", col: "#cffafe" },
+      60: { cod: "LIMITADOR_RAMPA_MECANICA", pt: "Rampa mecânica subindo ou descendo suavemente até o alvo fuzzy.", es: "Rampa mecánica subiendo o bajando suavemente hasta el objetivo fuzzy.", en: "Mechanical ramp rising or falling smoothly toward fuzzy target.", maq: "RAMPA V4", icon: "🎚️", bg: "#1e293b", border: "#60a5fa", col: "#bfdbfe" }
+    };
+
+    function rampaTrap(x, a, b, c, d) {
+      if (x <= a || x >= d) return 0.0;
+      if (a < x && x <= b) return b > a ? (x - a) / (b - a) : 1.0;
+      if (b < x && x <= c) return 1.0;
+      if (c < x && x < d) return d > c ? (d - x) / (d - c) : 1.0;
+      return 0.0;
+    }
+
+    let buf = { b1: 60, b2: 55, b3: 40, b4: 45, v_in: 60000, v_out: 63000 };
+    const ctrl = {
+      b1_f: 60, b2_f: 55, b3_f: 40, b4_f: 45,
+      b2_raw_anterior: 55,
+      v_saida_anterior: 63000,
+      v_atual: 60000,
+      v_alvo: 60000,
+      v_alvo_estabilizado: 60000,
+      motivo_id: 0,
+      rampState: "stable",
+      rampDir: "Estável",
+      weights: { w_normal: 1, b2_baixo: 0, w_saida_leve: 0, w_mod_profunda: 0 }
+    };
+
+    // Histórico para o gráfico (120 pontos = ~60s a 0.5s por passo)
+    const MAX_HIST = 120;
+    const history = Array.from({ length: MAX_HIST }, () => ({
+      v_atual: 60000,
+      v_alvo: 60000,
+      b2: 55,
+      b3: 40
+    }));
+
+    let autoDemo = false;
+    let demoPhase = 0;
+    let lang = 'pt';
+
+    function stepV4(dt = 0.5) {
+      const v_nom = P.vel_nom;
+      const v_in = buf.v_in;
+      const v_out = buf.v_out;
+
+      // 1. EWMA + Fast-Path / Bypass B2
+      const delta_b2 = buf.b2 - ctrl.b2_raw_anterior;
+      ctrl.b2_raw_anterior = buf.b2;
+      const bypass_b2 = (v_in < 0.20 * v_nom) && (delta_b2 <= -15.0 || buf.b2 <= 15.0);
+
+      ctrl.b1_f = P.alpha_ewma * buf.b1 + (1 - P.alpha_ewma) * ctrl.b1_f;
+      ctrl.b2_f = bypass_b2 ? buf.b2 : (P.alpha_ewma * buf.b2 + (1 - P.alpha_ewma) * ctrl.b2_f);
+      ctrl.b3_f = P.alpha_ewma * buf.b3 + (1 - P.alpha_ewma) * ctrl.b3_f;
+      ctrl.b4_f = P.alpha_ewma * buf.b4 + (1 - P.alpha_ewma) * ctrl.b4_f;
+
+      // Tendência de Aceleração do Pasteurizador
+      const trend_vout = (v_out - ctrl.v_saida_anterior) / dt;
+      ctrl.v_saida_anterior = v_out;
+      const mu_acelerando = Math.max(0.0, Math.min(1.0, (trend_vout - 20.0) / 100.0));
+
+      // 2. Fuzzy Takagi-Sugeno (Buffers + Velocidades das Máquinas)
+      const v_reduz_leve = v_nom * P.min_mod;
+      const v_reduz_profundo = v_nom * P.min_mod_profundo;
+
+      const b2_baixo  = rampaTrap(ctrl.b2_f, -1, 0, P.b2_lim - P.rampa_b2, P.b2_lim);
+      const b2_normal = rampaTrap(ctrl.b2_f, P.b2_lim - P.rampa_b2, P.b2_lim, 100, 101);
+      const b3_normal = rampaTrap(ctrl.b3_f, -1, 0, P.b3_lim, P.b3_lim + P.rampa_b3);
+      const b3_alto   = rampaTrap(ctrl.b3_f, P.b3_lim, P.b3_lim + P.rampa_b3, 100, 101);
+
+      const deficit_in = (v_in < v_nom) ? Math.max(0.0, Math.min(1.0, (v_nom - v_in) / (0.25 * v_nom))) : 0.0;
+      const alerta_b1_puro = rampaTrap(ctrl.b1_f, -1, 0, P.b1_lim, P.b1_lim + P.antecip_b1);
+      const b1_alerta = (ctrl.b2_f > P.b2_lim) ? (alerta_b1_puro * deficit_in) : alerta_b1_puro;
+
+      const limiar_folga_b3 = Math.min(50.0, Math.max(35.0, 0.55 * P.b3_lim));
+      const deficit_out = (v_out < v_nom && ctrl.b3_f >= limiar_folga_b3) ? Math.max(0.0, Math.min(1.0, (v_nom - v_out) / (0.25 * v_nom))) : 0.0;
+
+      const b4_alerta = rampaTrap(ctrl.b4_f, P.b4_lim - P.antecip_b4, P.b4_lim, 100, 101);
+      const w_ff_b4 = (ctrl.b3_f < 75.0) ? (b4_alerta * deficit_out) : b4_alerta;
+
+      let w_saida_cheia = 0.0, w_retomada = 0.0;
+      if (ctrl.b3_f >= 80.0) {
+        w_saida_cheia = b3_alto;
+      } else {
+        const urg_b3 = Math.max(deficit_out, Math.max(0.0, (ctrl.b3_f - 75.0) / 10.0));
+        w_saida_cheia = b3_alto * urg_b3 * (1.0 - 0.1 * mu_acelerando);
+        w_retomada = b3_alto * (0.1 * mu_acelerando);
+      }
+
+      // Estágio 2 (Modulação Profunda: B3 >= 85.45% e v_out < 70% ou B3 >= 85%)
+      let w_mod_profunda = 0.0;
+      if (ctrl.b3_f >= P.b3_lim) {
+        const mu_b3_critico = rampaTrap(ctrl.b3_f, P.b3_lim, Math.min(95.0, P.b3_lim + 10.0), 100.0, 101.0);
+        const mu_saida_lenta = (v_out < 0.70 * v_nom) ? Math.max(0.0, Math.min(1.0, (0.70 * v_nom - v_out) / (0.20 * v_nom))) : 0.0;
+        const urg_prof = (ctrl.b3_f >= 85.0) ? Math.max(mu_saida_lenta, Math.min(1.0, (ctrl.b3_f - 85.0) / 10.0)) : mu_saida_lenta;
+        w_mod_profunda = mu_b3_critico * urg_prof * (1.0 - 0.1 * mu_acelerando);
+      }
+
+      const w_saida_leve = Math.max(0.0, w_saida_cheia - w_mod_profunda);
+      const w_normal = Math.min(b2_normal, b3_normal);
+
+      let num = (b2_baixo * v_reduz_leve) + (w_saida_leve * v_reduz_leve) + (w_mod_profunda * v_reduz_profundo) + (w_retomada * v_nom) + (w_ff_b4 * v_reduz_leve) + (w_normal * v_nom) + (b1_alerta * v_reduz_leve);
+      let den = b2_baixo + w_saida_leve + w_mod_profunda + w_retomada + w_ff_b4 + w_normal + b1_alerta;
+
+      let v_alvo = (den === 0) ? v_nom : (num / den);
+      const v_piso = (w_mod_profunda > 0.01) ? v_reduz_profundo : v_reduz_leve;
+      v_alvo = Math.max(v_piso, Math.min(v_nom, v_alvo));
+      ctrl.v_alvo = v_alvo;
+
+      // 3. Rampa Mecânica (Slew Rate)
+      if (Math.abs(v_alvo - ctrl.v_alvo_estabilizado) >= P.banda_morta || v_alvo >= v_nom - 1.0 || v_alvo <= v_piso + 1.0 || mu_acelerando > 0.0) {
+        ctrl.v_alvo_estabilizado = v_alvo;
+      }
+      const alvo_exec = ctrl.v_alvo_estabilizado;
+      const max_subida = (v_nom / P.tempo_rampa_subida_s) * dt;
+      const max_descida = (v_nom / P.tempo_rampa_descida_s) * dt;
+      const delta = alvo_exec - ctrl.v_atual;
+
+      if (delta > 5.0) {
+        ctrl.v_atual += Math.min(delta, max_subida);
+        ctrl.rampState = "up";
+      } else if (delta < -5.0) {
+        ctrl.v_atual -= Math.min(Math.abs(delta), max_descida);
+        ctrl.rampState = "down";
+      } else {
+        ctrl.v_atual = alvo_exec;
+        ctrl.rampState = "stable";
+      }
+
+      // 4. Motivo
+      const v_final = Math.round(ctrl.v_atual);
+      let m_id = 0;
+      if (v_final >= v_nom - 10) m_id = 0;
+      else if (w_mod_profunda > 0.05 && ctrl.v_atual <= v_reduz_leve + 500) m_id = 26;
+      else if (ctrl.b2_f < P.b2_lim && ctrl.b3_f > P.b3_lim) m_id = 30;
+      else if (v_alvo > ctrl.v_atual + 150) m_id = 60;
+      else if (ctrl.b3_f > P.b3_lim) m_id = 20;
+      else if (ctrl.b2_f < P.b2_lim) m_id = 10;
+      else if (w_ff_b4 > 0) m_id = 50;
+      else if (ctrl.b1_f < P.b1_lim) m_id = 40;
+      else m_id = 60;
+
+      ctrl.motivo_id = m_id;
+      ctrl.weights = { w_normal, b2_baixo, w_saida_leve, w_mod_profunda };
+
+      history.push({ v_atual: ctrl.v_atual, v_alvo: ctrl.v_alvo, b2: ctrl.b2_f, b3: ctrl.b3_f });
+      if (history.length > MAX_HIST) history.shift();
+
+      updateUI();
+    }
+
+    function onSliderChange() {
+      if (autoDemo) toggleAutoDemo();
+      document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
+      buf.b1 = parseFloat(document.getElementById('sliderB1').value);
+      buf.b2 = parseFloat(document.getElementById('sliderB2').value);
+      buf.b3 = parseFloat(document.getElementById('sliderB3').value);
+      buf.b4 = parseFloat(document.getElementById('sliderB4').value);
+      buf.v_in = parseFloat(document.getElementById('sliderVin').value);
+      buf.v_out = parseFloat(document.getElementById('sliderVout').value);
+      updateSliderLabels();
+    }
+
+    function applyPreset(name) {
+      if (autoDemo) toggleAutoDemo();
+      document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
+      const map = { normal:'preNormal', b2_low:'preB2', b3_high:'preB3', b3_crit:'preB3Crit', conflict:'preConflict' };
+      document.getElementById(map[name]).classList.add('active');
+
+      if (name === 'normal')   buf = { b1:60, b2:55, b3:40, b4:45, v_in:60000, v_out:63000 };
+      if (name === 'b2_low')   buf = { b1:40, b2:15, b3:40, b4:45, v_in:20000, v_out:63000 };
+      if (name === 'b3_high')  buf = { b1:60, b2:55, b3:88, b4:60, v_in:60000, v_out:48000 };
+      if (name === 'b3_crit')  buf = { b1:60, b2:55, b3:95, b4:80, v_in:60000, v_out:25000 };
+      if (name === 'conflict') buf = { b1:20, b2:15, b3:92, b4:85, v_in:20000, v_out:30000 };
+      syncSliders();
+    }
+
+    function syncSliders() {
+      document.getElementById('sliderB1').value = buf.b1;
+      document.getElementById('sliderB2').value = buf.b2;
+      document.getElementById('sliderB3').value = buf.b3;
+      document.getElementById('sliderB4').value = buf.b4;
+      document.getElementById('sliderVin').value = buf.v_in;
+      document.getElementById('sliderVout').value = buf.v_out;
+      updateSliderLabels();
+    }
+
+    function updateSliderLabels() {
+      const numLocale = lang === 'en' ? 'en-US' : 'pt-BR';
+      document.getElementById('lblB1').innerText = buf.b1.toFixed(0) + "%";
+      document.getElementById('lblB2').innerText = buf.b2.toFixed(0) + "%";
+      document.getElementById('lblB3').innerText = buf.b3.toFixed(0) + "%";
+      document.getElementById('lblB4').innerText = buf.b4.toFixed(0) + "%";
+      document.getElementById('lblVin').innerText = buf.v_in.toLocaleString(numLocale) + " CPH";
+      document.getElementById('lblVout').innerText = buf.v_out.toLocaleString(numLocale) + " CPH";
+    }
+
+    const I18N = {
+      pt: {
+        pageTitle: "Simulador Interativo: Controlador Fuzzy V4 (Buffers & Modulação)",
+        title: "Simulador Controlador Fuzzy V4 — Buffers & Modulação",
+        subtitle: "Ajuste apenas os buffers e acompanhe a modulação fuzzy subindo e descendo com a rampa mecânica em tempo real",
+        autoPlay: "▶ Ciclo Automático (Subida/Descida)",
+        autoPause: "⏸ Pausar Ciclo Automático",
+        reset: "↺ Resetar",
+        preNormal: "🟢 Tudo Normal (100%)",
+        preB2: "🟡 Secando B2 (< 25%)",
+        preB3: "🟠 Enchendo B3 (> 85.45%)",
+        preB3Crit: "🔴 B3 Crítico (> 90% · Estágio 2)",
+        preConflict: "⚠️ Conflito B2 + B3",
+        buffersTitle: "🎛️ Níveis dos Buffers da Linha:",
+        physicsLbl: "Simular Física da Linha (ECI/PZ alteram B2 e B3 automaticamente)",
+        rampNote: "Rampa V4: Descida rápida (10s) · Subida suave (30s) · Nominal: 60.000 CPH",
+        slB1: "B1 (Entrada DPL→ECI)", metaB1: "Alerta < 23.69%",
+        slB2: "B2 (Entrada ECI→LLE)", metaB2: "Gatilho < 25.0%",
+        slB3: "B3 (Saída LLE→PZ)", metaB3: "Gatilho > 85.45%",
+        slB4: "B4 (Saída Pós-PZ)", metaB4: "Alerta > 91.59%",
+        slVin: "ECI (v_in Entrada)", metaVin: "86.000 CPH (Nominal ~60k)",
+        slVout: "Pasteurizador (v_out Saída)", metaVout: "70.000 CPH (Real ~62.7k)",
+        teleHead: "⚙️ Modulação Fuzzy V4",
+        targetLbl: "Alvo Fuzzy Instantâneo:",
+        actualLbl: "Velocidade Atual (Rampada):",
+        rampDirLbl: "Estado da Rampa:",
+        weightsHead: "🧠 Pesos Ativos (Takagi-Sugeno)",
+        wB2: "b2_baixo (Falta B2 → 85%)",
+        wB3: "w_saida_leve (Acúmulo B3 → 85%)",
+        wProf: "w_mod_profunda (B3 Crítico → 72.2%)",
+        diagHead: "🛠️ Diagnóstico do Controlador",
+        fillerTitle: "ENCHEDORA (LLE) · FUZZY V4",
+        modLbl: "Modulação",
+        b4Box: "B4 (Pós-PZ)",
+        chartTitle: "CURVA DE MODULAÇÃO EM TEMPO REAL (Descida 10s / Subida 30s)",
+        chartCur: "━━ Velocidade Rampada (v_atual)",
+        chartTarget: "- - Alvo Fuzzy (v_alvo)"
+      },
+      es: {
+        pageTitle: "Simulador Interactivo: Controlador Fuzzy V4 (Buffers y Modulación)",
+        title: "Simulador Controlador Fuzzy V4 — Buffers y Modulación",
+        subtitle: "Ajuste solo los buffers y observe la modulación fuzzy subiendo y bajando con la rampa mecánica en tiempo real",
+        autoPlay: "▶ Ciclo Automático (Subida/Descida)",
+        autoPause: "⏸ Pausar Ciclo Automático",
+        reset: "↺ Resetear",
+        preNormal: "🟢 Todo Normal (100%)",
+        preB2: "🟡 Vaciando B2 (< 25%)",
+        preB3: "🟠 Llenando B3 (> 85.45%)",
+        preB3Crit: "🔴 B3 Crítico (> 90% · Etapa 2)",
+        preConflict: "⚠️ Conflicto B2 + B3",
+        buffersTitle: "🎛️ Niveles de los Buffers de la Línea:",
+        physicsLbl: "Simular Física de la Línea (ECI/PZ alteran B2 y B3 automáticamente)",
+        rampNote: "Rampa V4: Bajada rápida (10s) · Subida suave (30s) · Nominal: 60.000 CPH",
+        slB1: "B1 (Entrada DPL→ECI)", metaB1: "Alerta < 23.69%",
+        slB2: "B2 (Entrada ECI→LLE)", metaB2: "Disparo < 25.0%",
+        slB3: "B3 (Salida LLE→PZ)", metaB3: "Disparo > 85.45%",
+        slB4: "B4 (Salida Post-PZ)", metaB4: "Alerta > 91.59%",
+        slVin: "ECI (v_in Entrada)", metaVin: "86.000 CPH (Nominal ~60k)",
+        slVout: "Pasteurizador (v_out Salida)", metaVout: "70.000 CPH (Real ~62.7k)",
+        teleHead: "⚙️ Modulación Fuzzy V4",
+        targetLbl: "Objetivo Fuzzy Instantáneo:",
+        actualLbl: "Velocidad Actual (Rampada):",
+        rampDirLbl: "Estado de la Rampa:",
+        weightsHead: "🧠 Pesos Activos (Takagi-Sugeno)",
+        wB2: "b2_baixo (Falta B2 → 85%)",
+        wB3: "w_saida_leve (Acumulación B3 → 85%)",
+        wProf: "w_mod_profunda (B3 Crítico → 72.2%)",
+        diagHead: "🛠️ Diagnóstico del Controlador",
+        fillerTitle: "LLENADORA (LLE) · FUZZY V4",
+        modLbl: "Modulación",
+        b4Box: "B4 (Post-PZ)",
+        chartTitle: "CURVA DE MODULACIÓN EN TIEMPO REAL (Bajada 10s / Subida 30s)",
+        chartCur: "━━ Velocidad Rampada (v_atual)",
+        chartTarget: "- - Objetivo Fuzzy (v_alvo)"
+      },
+      en: {
+        pageTitle: "Interactive Simulator: Fuzzy Controller V4 (Buffers & Modulation)",
+        title: "Fuzzy Controller V4 Simulator — Buffers & Modulation",
+        subtitle: "Adjust only the buffers and watch the fuzzy modulation rising and falling with the mechanical ramp in real time",
+        autoPlay: "▶ Auto Cycle (Rise/Fall)",
+        autoPause: "⏸ Pause Auto Cycle",
+        reset: "↺ Reset",
+        preNormal: "🟢 All Normal (100%)",
+        preB2: "🟡 Draining B2 (< 25%)",
+        preB3: "🟠 Filling B3 (> 85.45%)",
+        preB3Crit: "🔴 Critical B3 (> 90% · Stage 2)",
+        preConflict: "⚠️ Conflict B2 + B3",
+        buffersTitle: "🎛️ Line Buffer Levels:",
+        physicsLbl: "Simulate Line Physics (ECI/PZ automatically update B2 and B3)",
+        rampNote: "V4 Ramp: Fast drop (10s) · Smooth rise (30s) · Nominal: 60,000 CPH",
+        slB1: "B1 (Infeed DPL→ECI)", metaB1: "Alert < 23.69%",
+        slB2: "B2 (Infeed ECI→LLE)", metaB2: "Trigger < 25.0%",
+        slB3: "B3 (Outfeed LLE→PZ)", metaB3: "Trigger > 85.45%",
+        slB4: "B4 (Post-PZ Outfeed)", metaB4: "Alert > 91.59%",
+        slVin: "ECI (v_in Infeed)", metaVin: "86,000 CPH (Nominal ~60k)",
+        slVout: "Pasteurizer (v_out Outfeed)", metaVout: "70,000 CPH (Actual ~62.7k)",
+        teleHead: "⚙️ Fuzzy V4 Modulation",
+        targetLbl: "Instant Fuzzy Target:",
+        actualLbl: "Actual Speed (Ramped):",
+        rampDirLbl: "Ramp State:",
+        weightsHead: "🧠 Active Weights (Takagi-Sugeno)",
+        wB2: "b2_baixo (B2 Starvation → 85%)",
+        wB3: "w_saida_leve (B3 Accumulation → 85%)",
+        wProf: "w_mod_profunda (Critical B3 → 72.2%)",
+        diagHead: "🛠️ Controller Diagnostics",
+        fillerTitle: "FILLER (LLE) · FUZZY V4",
+        modLbl: "Modulation",
+        b4Box: "B4 (Post-PZ)",
+        chartTitle: "REAL-TIME MODULATION CURVE (10s Drop / 30s Rise)",
+        chartCur: "━━ Ramped Speed (v_atual)",
+        chartTarget: "- - Fuzzy Target (v_alvo)"
+      }
+    };
+
+    function toggleAutoDemo() {
+      autoDemo = !autoDemo;
+      const btn = document.getElementById('btnAutoDemo');
+      btn.classList.toggle('running', autoDemo);
+      const t = I18N[lang] || I18N.pt;
+      btn.innerText = autoDemo ? t.autoPause : t.autoPlay;
+    }
+
+    function resetSim() {
+      if (autoDemo) toggleAutoDemo();
+      applyPreset('normal');
+      ctrl.b1_f = 60; ctrl.b2_f = 55; ctrl.b3_f = 40; ctrl.b4_f = 45;
+      ctrl.v_atual = 60000; ctrl.v_alvo = 60000; ctrl.v_alvo_estabilizado = 60000;
+      for (let i = 0; i < MAX_HIST; i++) history[i] = { v_atual: 60000, v_alvo: 60000, b2: 55, b3: 40 };
+      updateUI();
+    }
+
+    function updateUI() {
+      const numLocale = lang === 'en' ? 'en-US' : 'pt-BR';
+      document.getElementById('lblB1f').innerText = "EWMA: " + ctrl.b1_f.toFixed(1) + "%";
+      document.getElementById('lblB2f').innerText = "EWMA: " + ctrl.b2_f.toFixed(1) + "%";
+      document.getElementById('lblB3f').innerText = "EWMA: " + ctrl.b3_f.toFixed(1) + "%";
+      document.getElementById('lblB4f').innerText = "EWMA: " + ctrl.b4_f.toFixed(1) + "%";
+
+      const pAlvo = (ctrl.v_alvo / P.vel_nom) * 100;
+      const pAtual = (ctrl.v_atual / P.vel_nom) * 100;
+      document.getElementById('valAlvo').innerText = `${Math.round(ctrl.v_alvo).toLocaleString(numLocale)} CPH (${pAlvo.toFixed(1)}%)`;
+
+      const elAtual = document.getElementById('valAtual');
+      elAtual.innerText = `${Math.round(ctrl.v_atual).toLocaleString(numLocale)} CPH (${pAtual.toFixed(1)}%)`;
+      elAtual.style.color = pAtual >= 99.5 ? "#22c55e" : (pAtual < 80 ? "#ef4444" : "#facc15");
+
+      const rampLabels = {
+        up: lang === 'es' ? "▲ Subiendo (30s)" : (lang === 'en' ? "▲ Rising (30s)" : "▲ Subindo (30s)"),
+        down: lang === 'es' ? "▼ Bajando (10s)" : (lang === 'en' ? "▼ Falling (10s)" : "▼ Descendo (10s)"),
+        stable: lang === 'es' ? "● Estable" : (lang === 'en' ? "● Stable" : "● Estável")
+      };
+      ctrl.rampDir = rampLabels[ctrl.rampState] || rampLabels.stable;
+      document.getElementById('valRampDir').innerText = ctrl.rampDir;
+      const info = MOTIVOS[ctrl.motivo_id] || MOTIVOS[0];
+      document.getElementById('valMotivo').innerText = `${ctrl.motivo_id} · ${info.cod}`;
+
+      const setW = (vId, bId, val) => {
+        const c = Math.max(0, Math.min(1, val));
+        document.getElementById(vId).innerText = c.toFixed(2);
+        document.getElementById(bId).style.width = (c * 100).toFixed(0) + "%";
+      };
+      setW('wNormVal', 'wNormBar', ctrl.weights.w_normal);
+      setW('wB2Val', 'wB2Bar', ctrl.weights.b2_baixo);
+      setW('wB3Val', 'wB3Bar', ctrl.weights.w_saida_leve);
+      setW('wProfVal', 'wProfBar', ctrl.weights.w_mod_profunda);
+
+      const box = document.getElementById('actionBox');
+      box.style.background = info.bg;
+      box.style.borderColor = info.border;
+      document.getElementById('actionIcon').innerText = info.icon;
+      document.getElementById('actionTitle').innerText = `${ctrl.motivo_id} · ${info.cod}`;
+      document.getElementById('actionTitle').style.color = info.col;
+      document.getElementById('actionDesc').innerText = info[lang] || info.pt;
+      document.getElementById('valMaq').innerText = info.maq;
+    }
+
+    function setLanguage(l) {
+      lang = l;
+      document.documentElement.lang = l === 'pt' ? 'pt-BR' : (l === 'es' ? 'es' : 'en');
+      document.getElementById('btnLangPt').classList.toggle('active', l === 'pt');
+      document.getElementById('btnLangEs').classList.toggle('active', l === 'es');
+      document.getElementById('btnLangEn').classList.toggle('active', l === 'en');
+      const t = I18N[l] || I18N.pt;
+      document.title = t.pageTitle;
+      document.getElementById('txtTitle').innerText = t.title;
+      document.getElementById('txtSubtitle').innerText = t.subtitle;
+      document.getElementById('btnAutoDemo').innerText = autoDemo ? t.autoPause : t.autoPlay;
+      document.getElementById('btnReset').innerText = t.reset;
+      document.getElementById('preNormal').innerText = t.preNormal;
+      document.getElementById('preB2').innerText = t.preB2;
+      document.getElementById('preB3').innerText = t.preB3;
+      document.getElementById('preB3Crit').innerText = t.preB3Crit;
+      document.getElementById('preConflict').innerText = t.preConflict;
+      document.getElementById('txtBuffersTitle').innerText = t.buffersTitle;
+      document.getElementById('txtPhysicsLbl').innerText = t.physicsLbl;
+      document.getElementById('txtRampNote').innerText = t.rampNote;
+      document.getElementById('txtSlB1').innerText = t.slB1;
+      document.getElementById('txtMetaB1').innerText = t.metaB1;
+      document.getElementById('txtSlB2').innerText = t.slB2;
+      document.getElementById('txtMetaB2').innerText = t.metaB2;
+      document.getElementById('txtSlB3').innerText = t.slB3;
+      document.getElementById('txtMetaB3').innerText = t.metaB3;
+      document.getElementById('txtSlB4').innerText = t.slB4;
+      document.getElementById('txtMetaB4').innerText = t.metaB4;
+      document.getElementById('txtSlVin').innerText = t.slVin;
+      document.getElementById('txtMetaVin').innerText = t.metaVin;
+      document.getElementById('txtSlVout').innerText = t.slVout;
+      document.getElementById('txtMetaVout').innerText = t.metaVout;
+      document.getElementById('txtTeleHead').innerText = t.teleHead;
+      document.getElementById('txtTargetLbl').innerText = t.targetLbl;
+      document.getElementById('txtActualLbl').innerText = t.actualLbl;
+      document.getElementById('txtRampDirLbl').innerText = t.rampDirLbl;
+      document.getElementById('txtWeightsHead').innerText = t.weightsHead;
+      document.getElementById('txtWB2').innerText = t.wB2;
+      document.getElementById('txtWB3').innerText = t.wB3;
+      document.getElementById('txtWProf').innerText = t.wProf;
+      document.getElementById('txtDiagHead').innerText = t.diagHead;
+      updateSliderLabels();
+      updateUI();
+    }
+
+    // =========================================================================
+    // CANVAS 1: BUFFERS + ENCHEDORA
+    // =========================================================================
+    const lineCanvas = document.getElementById('lineCanvas');
+    const lctx = lineCanvas.getContext('2d');
+    let starRot = 0;
+
+    function roundRect(c, x, y, w, h, r, fill, stroke) {
+      c.beginPath(); c.moveTo(x+r, y); c.lineTo(x+w-r, y); c.quadraticCurveTo(x+w, y, x+w, y+r);
+      c.lineTo(x+w, y+h-r); c.quadraticCurveTo(x+w, y+h, x+w-r, y+h); c.lineTo(x+r, y+h);
+      c.quadraticCurveTo(x, y+h, x, y+h-r); c.lineTo(x, y+r); c.quadraticCurveTo(x, y, x+r, y);
+      c.closePath(); if (fill) c.fill(); if (stroke) c.stroke();
+    }
+
+    function drawBufferBox(x, y, w, h, title, raw, filt, lim, isLow) {
+      lctx.save();
+      lctx.fillStyle = "#1e293b"; lctx.strokeStyle = "#334155"; lctx.lineWidth = 1.5;
+      roundRect(lctx, x, y, w, h, 10, true, true);
+
+      lctx.fillStyle = "#38bdf8"; lctx.font = "bold 12px sans-serif"; lctx.textAlign = "center";
+      lctx.fillText(title, x + w/2, y + 24);
+
+      const bx = x + 18, by = y + 40, bw = w - 36, bh = 42;
+      lctx.fillStyle = "#0f172a"; roundRect(lctx, bx, by, bw, bh, 6, true, false);
+
+      let col = "#22c55e";
+      if (isLow && filt < lim) col = "#eab308";
+      if (!isLow && filt > lim) col = filt >= 90 ? "#ef4444" : "#f97316";
+      lctx.fillStyle = col;
+      roundRect(lctx, bx, by, Math.max(0, Math.min(bw, bw * filt / 100)), bh, 6, true, false);
+
+      const lx = bx + bw * (lim / 100);
+      lctx.strokeStyle = isLow ? "#ef4444" : "#f97316"; lctx.lineWidth = 2; lctx.setLineDash([4,4]);
+      lctx.beginPath(); lctx.moveTo(lx, by - 4); lctx.lineTo(lx, by + bh + 4); lctx.stroke();
+      lctx.setLineDash([]);
+
+      lctx.fillStyle = "#ffffff"; lctx.font = "bold 16px sans-serif";
+      lctx.fillText(filt.toFixed(1) + "%", x + w/2, by + 27);
+
+      lctx.fillStyle = "#94a3b8"; lctx.font = "11px sans-serif";
+      lctx.fillText(`Raw: ${raw.toFixed(0)}% | Lim: ${lim}%`, x + w/2, y + h - 14);
+      lctx.restore();
+    }
+
+    function drawLine() {
+      lctx.clearRect(0, 0, lineCanvas.width, lineCanvas.height);
+
+      drawBufferBox(20,  35, 190, 140, "B1 (DPL → ECI)", buf.b1, ctrl.b1_f, P.b1_lim, true);
+      drawBufferBox(230, 35, 200, 140, `B2 (ECI: ${(buf.v_in/1000).toFixed(0)}k)`, buf.b2, ctrl.b2_f, P.b2_lim, true);
+
+      // Enchedora no centro
+      const fx = 465, fy = 15, fw = 250, fh = 180;
+      const pct = (ctrl.v_atual / P.vel_nom) * 100;
+      const isNom = pct >= 99.5, isDeep = pct < 80;
+      lctx.save();
+      lctx.fillStyle = isNom ? "#1e3a8a" : (isDeep ? "#7f1d1d" : "#78350f");
+      lctx.strokeStyle = isNom ? "#60a5fa" : (isDeep ? "#ef4444" : "#facc15");
+      lctx.lineWidth = 2.5;
+      roundRect(lctx, fx, fy, fw, fh, 12, true, true);
+
+      const t = I18N[lang] || I18N.pt;
+      const numLocale = lang === 'en' ? 'en-US' : 'pt-BR';
+      lctx.fillStyle = "#ffffff"; lctx.font = "bold 13px sans-serif"; lctx.textAlign = "center";
+      lctx.fillText(t.fillerTitle, fx + fw/2, fy + 24);
+
+      const cx = fx + fw/2, cy = fy + 85, r = 34;
+      lctx.fillStyle = "#0f172a"; lctx.strokeStyle = "#93c5fd"; lctx.lineWidth = 2;
+      lctx.beginPath(); lctx.arc(cx, cy, r, 0, Math.PI*2); lctx.fill(); lctx.stroke();
+
+      starRot += 0.05 * (ctrl.v_atual / P.vel_nom);
+      for (let i = 0; i < 6; i++) {
+        const a = starRot + i * Math.PI/3;
+        lctx.strokeStyle = "#60a5fa"; lctx.lineWidth = 2;
+        lctx.beginPath(); lctx.moveTo(cx, cy); lctx.lineTo(cx + r*Math.cos(a), cy + r*Math.sin(a)); lctx.stroke();
+        lctx.fillStyle = "#38bdf8"; lctx.beginPath(); lctx.arc(cx + r*Math.cos(a), cy + r*Math.sin(a), 4.5, 0, Math.PI*2); lctx.fill();
+      }
+      lctx.fillStyle = "#38bdf8"; lctx.font = "bold 16px sans-serif";
+      lctx.fillText(`${Math.round(ctrl.v_atual).toLocaleString(numLocale)} CPH`, cx, fy + fh - 30);
+      lctx.fillStyle = isNom ? "#34d399" : "#fbbf24"; lctx.font = "bold 12px sans-serif";
+      lctx.fillText(`${t.modLbl}: ${pct.toFixed(1)}%`, cx, fy + fh - 12);
+      lctx.restore();
+
+      drawBufferBox(740, 35, 200, 140, `B3 (PZ: ${(buf.v_out/1000).toFixed(0)}k)`, buf.b3, ctrl.b3_f, P.b3_lim, false);
+      drawBufferBox(960, 35, 200, 140, t.b4Box, buf.b4, ctrl.b4_f, P.b4_lim, false);
+    }
+
+    // =========================================================================
+    // CANVAS 2: GRÁFICO EM TEMPO REAL DA MODULAÇÃO DESCENDO E SUBINDO
+    // =========================================================================
+    const chartCanvas = document.getElementById('chartCanvas');
+    const cctx = chartCanvas.getContext('2d');
+
+    function drawChart() {
+      const t = I18N[lang] || I18N.pt;
+      const W = chartCanvas.width, H = chartCanvas.height;
+      cctx.clearRect(0, 0, W, H);
+
+      const padL = 70, padR = 30, padT = 28, padB = 26;
+      const cw = W - padL - padR, ch = H - padT - padB;
+
+      // Título e Legenda
+      cctx.fillStyle = "#cbd5e1"; cctx.font = "bold 12px sans-serif"; cctx.textAlign = "left";
+      cctx.fillText(t.chartTitle, padL, 17);
+
+      cctx.font = "11px sans-serif";
+      cctx.fillStyle = "#22c55e"; cctx.fillText(t.chartCur, padL + 470, 17);
+      cctx.fillStyle = "#38bdf8"; cctx.fillText(t.chartTarget, padL + 690, 17);
+      cctx.fillStyle = "#f97316"; cctx.fillText("··· B3 (%)", padL + 860, 17);
+      cctx.fillStyle = "#eab308"; cctx.fillText("··· B2 (%)", padL + 950, 17);
+
+      // Eixo Y de Velocidade: 65% (39k) até 105% (63k)
+      const minPct = 68, maxPct = 104;
+      const yOfPct = p => padT + ch - ((p - minPct) / (maxPct - minPct)) * ch;
+
+      [100, 85, 72.2].forEach(ref => {
+        const y = yOfPct(ref);
+        cctx.strokeStyle = ref === 100 ? "#334155" : (ref === 85 ? "#713f12" : "#7f1d1d");
+        cctx.lineWidth = 1; cctx.setLineDash([4, 4]);
+        cctx.beginPath(); cctx.moveTo(padL, y); cctx.lineTo(W - padR, y); cctx.stroke();
+        cctx.setLineDash([]);
+        cctx.fillStyle = "#94a3b8"; cctx.font = "10.5px sans-serif"; cctx.textAlign = "right";
+        cctx.fillText(`${ref}%`, padL - 8, y + 4);
+      });
+
+      // Borda do gráfico
+      cctx.strokeStyle = "#334155"; cctx.lineWidth = 1;
+      cctx.strokeRect(padL, padT, cw, ch);
+
+      const xOfIdx = i => padL + (i / (MAX_HIST - 1)) * cw;
+
+      // B2 e B3 pontilhados (escala 0..100% mapeada na altura do gráfico)
+      const drawBufLine = (key, color) => {
+        cctx.strokeStyle = color; cctx.lineWidth = 1.3; cctx.setLineDash([2, 3]);
+        cctx.beginPath();
+        history.forEach((pt, i) => {
+          const x = xOfIdx(i), y = padT + ch - (pt[key] / 100) * ch;
+          if (i === 0) cctx.moveTo(x, y); else cctx.lineTo(x, y);
+        });
+        cctx.stroke(); cctx.setLineDash([]);
+      };
+      drawBufLine('b2', '#eab30888');
+      drawBufLine('b3', '#f9731688');
+
+      // Alvo Fuzzy (v_alvo) tracejado
+      cctx.strokeStyle = "#38bdf8"; cctx.lineWidth = 1.8; cctx.setLineDash([5, 4]);
+      cctx.beginPath();
+      history.forEach((pt, i) => {
+        const x = xOfIdx(i), y = yOfPct((pt.v_alvo / P.vel_nom) * 100);
+        if (i === 0) cctx.moveTo(x, y); else cctx.lineTo(x, y);
+      });
+      cctx.stroke(); cctx.setLineDash([]);
+
+      // Velocidade Atual Rampada (v_atual) sólida
+      cctx.strokeStyle = "#22c55e"; cctx.lineWidth = 3;
+      cctx.beginPath();
+      history.forEach((pt, i) => {
+        const x = xOfIdx(i), y = yOfPct((pt.v_atual / P.vel_nom) * 100);
+        if (i === 0) cctx.moveTo(x, y); else cctx.lineTo(x, y);
+      });
+      cctx.stroke();
+    }
+
+    // Loop de controle (0.5s) e animação (60fps)
+    setInterval(() => {
+      if (autoDemo) {
+        demoPhase = (demoPhase + 1) % 60; // 30s ciclo completo
+        if (demoPhase < 15) {
+          // ECI desacelera -> seca B2 e recupera
+          const s = Math.sin((demoPhase / 15) * Math.PI);
+          buf.b2 = 55 - s * 42;
+          buf.v_in = Math.round((60000 - s * 45000) / 1000) * 1000;
+          buf.b3 = 40;
+          buf.v_out = 63000;
+        } else if (demoPhase < 35) {
+          // Pasteurizador desacelera -> enche B3 até crítico e recupera
+          const s = Math.sin(((demoPhase - 15) / 20) * Math.PI);
+          buf.b2 = 55;
+          buf.v_in = 60000;
+          buf.b3 = 40 + s * 56;
+          buf.v_out = Math.round((63000 - s * 41000) / 500) * 500;
+        } else {
+          // Volta ao normal para mostrar subida suave de 30s
+          buf.b2 = 55; buf.b3 = 40; buf.v_in = 60000; buf.v_out = 63000;
+        }
+        syncSliders();
+      } else if (document.getElementById('chkPhysics').checked) {
+        // Balanço de massa simplificado: diferença entre máquinas e enchedora move B2 e B3
+        const k_buf = 0.00008 * 0.5; // ~2.4%/s para 30k CPH de diferença
+        const dB2 = (buf.v_in - ctrl.v_atual) * k_buf;
+        const dB3 = (ctrl.v_atual - buf.v_out) * k_buf;
+        buf.b2 = Math.max(0, Math.min(100, buf.b2 + dB2));
+        // Quando PZ está mais rápido que a enchedora, B3 drena o excesso até o nível de equilíbrio (40%) e estabiliza
+        const pisoB3 = (buf.v_out >= ctrl.v_atual && buf.b3 >= 39.5) ? 40 : 5;
+        buf.b3 = Math.max(pisoB3, Math.min(100, buf.b3 + dB3));
+        syncSliders();
+      }
+      stepV4(0.5);
+    }, 500);
+
+    function loop() {
+      drawLine();
+      drawChart();
+      requestAnimationFrame(loop);
+    }
+
+    updateSliderLabels();
+    stepV4(0.5);
+    loop();
+  </script>
+</body>
+</html>

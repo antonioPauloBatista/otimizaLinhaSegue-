@@ -378,8 +378,8 @@ class ControladorVelocidadeV4:
         # abaixo da velocidade nominal de projeto (ex.: operador rebaixou 5% na IHM por restrição
         # mecânica, qualidade ou embalagem, ou a máquina está em rampa de aceleração), o Sprint
         # é ESTRITAMENTE BLOQUEADO.
-        # Condição obrigatória: enchedora em regime nominal pleno (v_maquina >= 0.98 * v_nom).
-        trava_sprint_bloqueado = (v_maquina < 0.98 * v_nom)
+        # Condição obrigatória: enchedora em regime nominal pleno (v_maquina >= 0.995 * v_nom).
+        trava_sprint_bloqueado = (v_maquina < 0.995 * v_nom)
 
         # DESACOPLAMENTO INTELIGENTE DA TRAVA 3:
         # A saída está apta para sobrevelocidade se o buffer B3 estiver folgado (capacidade de absorção livre)
@@ -416,7 +416,7 @@ class ControladorVelocidadeV4:
                 (self.b2_f < b2_desliga) or
                 (self.b3_f > b3_desliga) or
                 (not saida_apta_sprint) or
-                (v_maquina < 0.98 * v_nom)
+                (v_maquina < 0.995 * v_nom)
             )
             # Desativação imediata para emergências críticas de processo (buffer vazio, saída entupida, desaceleração drástica).
             # Para desativação por histerese normal de B2/B3/v_out, se tempo_minimo_sprint_s > 0, exige o cumprimento do tempo mínimo de permanência (evita oscilação de 10-20s).

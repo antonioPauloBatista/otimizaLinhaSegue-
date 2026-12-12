@@ -591,3 +591,294 @@ class GravadorGrafanaV4:
         except Exception as e:
             logger.error(f"[Telemetria Grafana] Erro na execução assíncrona: {e}")
             return False
+
+
+def _extrair_buffers_ativos_opc(cfg_opc: Dict[str, Any]) -> List[str]:
+    """Retorna a lista ordenada de buffers ativos (entre B1, B2, B3, B4) definidos no config_opc_v4."""
+    buffers_cfg = cfg_opc.get("buffers", {}) if isinstance(cfg_opc, dict) else {}
+    ativos: List[str] = []
+    for nome_buf in ("B1", "B2", "B3", "B4"):
+        bloco = buffers_cfg.get(nome_buf)
+        if not isinstance(bloco, dict):
+            continue
+        setores = bloco.get("setores", [])
+        if any(isinstance(s, dict) and s.get("habilitado", True) for s in setores):
+            ativos.append(nome_buf)
+    return ativos or ["B2", "B3"]
+
+
+def _criar_painel_buffer_sinoptico(
+    panel_id: int,
+    titulo: str,
+    campo: str,
+    thresholds_steps: List[Dict[str, Any]],
+) -> Dict[str, Any]:
+    """Cria um painel bargauge padronizado para o sinóptico horizontal do Grafana."""
+    return {
+        "id": panel_id,
+        "type": "bargauge",
+        "title": titulo,
+        "datasource": {"type": "influxdb", "uid": "${DS_INFLUXDB}"},
+        "gridPos": {"x": 0, "y": 3, "w": 3, "h": 4},
+        "targets": [
+            {
+                "refId": "A",
+                "datasource": {"type": "influxdb", "uid": "${DS_INFLUXDB}"},
+                "rawQuery": True,
+                "query": f'SELECT last("{campo}") FROM "$measurement" WHERE $timeFilter',
+                "resultFormat": "time_series",
+            }
+        ],
+        "options": {
+            "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": False},
+            "orientation": "horizontal",
+            "displayMode": "lcd",
+            "valueMode": "color",
+            "showUnfilled": True,
+            "minVizWidth": 0,
+            "minVizHeight": 10,
+        },
+        "fieldConfig": {
+            "defaults": {
+                "min": 0,
+                "max": 100,
+                "unit": "percent",
+                "decimals": 0,
+                "thresholds": {"mode": "absolute", "steps": thresholds_steps},
+            },
+            "overrides": [],
+        },
+    }
+
+
+def _adaptar_dashboard_operacao_por_opc(dash: Dict[str, Any], cfg_opc: Dict[str, Any]) -> bool:
+    """
+    Adapta o dashboard de operação (sinóptico, nomes de máquinas e buffers ativos)
+    de acordo com identificacao_linha e buffers do config_opc_v4.json.
+    """
+    import copy
+    import re
+
+    paineis = dash.get("panels")
+    if not isinstance(paineis, list):
+        return False
+
+    ident = cfg_opc.get("identificacao_linha", {}) if isinstance(cfg_opc, dict) else {}
+    linha = str(ident.get("linha") or "512").strip()
+    nome_uip = str(ident.get("nome_montante") or f"UIP{linha}001").strip()
+    nome_ech = str(ident.get("nome_principal") or f"ECH{linha}001").strip()
+    nome_pz = str(ident.get("nome_jusante") or f"PZ{linha}001").strip()
+    nome_pos = str(ident.get("nome_pos_jusante") or f"EPC{linha}001").strip()
+    buffers_ativos = _extrair_buffers_ativos_opc(cfg_opc)
+
+    paineis_por_id = {p.get("id"): p for p in paineis if isinstance(p, dict) and "id" in p}
+    alterado = False
+
+    # 1. Atualiza o label da linha no painel Trava/Linha (id=1)
+    p_trava = paineis_por_id.get(1)
+    if p_trava:
+        mappings = p_trava.get("fieldConfig", {}).get("defaults", {}).get("mappings", [])
+        for mp in mappings:
+            opts = mp.get("options", {}) if isinstance(mp, dict) else {}
+            for k in ("0", "1"):
+                if k in opts and isinstance(opts[k], dict) and "text" in opts[k]:
+                    novo_txt = re.sub(r"^L[A-Za-z0-9_]+\s*\|", f"L{linha} |", str(opts[k]["text"]))
+                    if novo_txt != opts[k]["text"]:
+                        opts[k]["text"] = novo_txt
+                        alterado = True
+
+    # 2. Monta a linha do sinóptico (y=3, h=4) apenas com os buffers ativos + máquinas
+    sinoptico_ids = {10, 11, 12, 13, 14, 15, 16, 17}
+    modelos_maquinas = {
+        11: (f"{nome_uip} (Entrada)", "v_in_cph"),
+        13: (f"{nome_ech} (Real CPH)", "v_atual_cph"),
+        15: (f"{nome_pz} (Saída)", "v_out_cph"),
+        17: (f"{nome_pos} (Nominal)", "v_nominal_cph"),
+    }
+    for mid, (mtitulo, _) in modelos_maquinas.items():
+        if mid in paineis_por_id and paineis_por_id[mid].get("title") != mtitulo:
+            paineis_por_id[mid]["title"] = mtitulo
+            alterado = True
+
+    steps_entrada = [
+        {"color": "red", "value": None},
+        {"color": "yellow", "value": 20},
+        {"color": "green", "value": 32},
+    ]
+    steps_saida = [
+        {"color": "green", "value": None},
+        {"color": "yellow", "value": 60},
+        {"color": "red", "value": 75},
+    ]
+    steps_pos = [
+        {"color": "green", "value": None},
+        {"color": "yellow", "value": 70},
+        {"color": "red", "value": 85},
+    ]
+    configs_buffers = {
+        "B1": (10, "B1 Pré-Entrada (🔴 <20% Falta)", "b1_pct", steps_entrada),
+        "B2": (12, "B2 Entrada (🔴 <20% Falta)", "b2_pct", steps_entrada),
+        "B3": (14, "B3 Saída (🔴 >=75% Acúmulo)", "b3_pct", steps_saida),
+        "B4": (16, "B4 Pós-Saída (🔴 >=85% Alerta)", "b4_pct", steps_pos),
+    }
+
+    def _obter_ou_criar_buffer(nome_buf: str) -> Dict[str, Any]:
+        bid, btit, bcampo, bsteps = configs_buffers[nome_buf]
+        if bid in paineis_por_id:
+            painel = copy.deepcopy(paineis_por_id[bid])
+            painel["title"] = btit
+            return painel
+        return _criar_painel_buffer_sinoptico(bid, btit, bcampo, bsteps)
+
+    sequencia: List[tuple] = []
+    if "B1" in buffers_ativos:
+        sequencia.append((False, _obter_ou_criar_buffer("B1")))
+    if 11 in paineis_por_id:
+        sequencia.append((True, copy.deepcopy(paineis_por_id[11])))
+    if "B2" in buffers_ativos:
+        sequencia.append((False, _obter_ou_criar_buffer("B2")))
+    if 13 in paineis_por_id:
+        sequencia.append((True, copy.deepcopy(paineis_por_id[13])))
+    if "B3" in buffers_ativos:
+        sequencia.append((False, _obter_ou_criar_buffer("B3")))
+    if 15 in paineis_por_id:
+        sequencia.append((True, copy.deepcopy(paineis_por_id[15])))
+    if "B4" in buffers_ativos:
+        sequencia.append((False, _obter_ou_criar_buffer("B4")))
+    if 17 in paineis_por_id:
+        sequencia.append((True, copy.deepcopy(paineis_por_id[17])))
+
+    if sequencia:
+        n = len(sequencia)
+        largura_base = 24 // n
+        resto = 24 % n
+        larguras = [largura_base] * n
+        for idx, (eh_maq, _) in enumerate(sequencia):
+            if resto <= 0:
+                break
+            if eh_maq:
+                larguras[idx] += 1
+                resto -= 1
+        for idx in range(n):
+            if resto <= 0:
+                break
+            larguras[idx] += 1
+            resto -= 1
+
+        novos_sinoptico: List[Dict[str, Any]] = []
+        x_atual = 0
+        for (_, painel), w in zip(sequencia, larguras):
+            painel["gridPos"] = {"x": x_atual, "y": 3, "w": w, "h": 4}
+            x_atual += w
+            novos_sinoptico.append(painel)
+
+        antigos_sinoptico = [p for p in paineis if isinstance(p, dict) and p.get("id") in sinoptico_ids]
+        if novos_sinoptico != antigos_sinoptico:
+            outros = [p for p in paineis if not (isinstance(p, dict) and p.get("id") in sinoptico_ids)]
+            idx_insert = next((i for i, p in enumerate(outros) if p.get("id", 0) > 17), len(outros))
+            dash["panels"] = outros[:idx_insert] + novos_sinoptico + outros[idx_insert:]
+            paineis = dash["panels"]
+            paineis_por_id = {p.get("id"): p for p in paineis if isinstance(p, dict) and "id" in p}
+            alterado = True
+
+    # 3. Atualiza painel 21 (Dinâmica dos Pulmões) apenas com os buffers ativos
+    p_pulmoes = paineis_por_id.get(21)
+    if p_pulmoes and p_pulmoes.get("targets"):
+        campos_sel = ", ".join(
+            f'last("{b.lower()}_pct") AS "{b.lower()}_pct"' for b in buffers_ativos
+        )
+        nova_query = f'SELECT {campos_sel} FROM "$measurement" WHERE $timeFilter GROUP BY time($__interval) fill(previous)'
+        if p_pulmoes["targets"][0].get("query") != nova_query:
+            p_pulmoes["targets"][0]["query"] = nova_query
+            alterado = True
+
+    return alterado
+
+
+def sincronizar_dashboards_grafana(
+    base_dir: str,
+    measurement_destino: str,
+    measurement_medidor: Optional[str] = None,
+    pasta_saida: Optional[str] = None,
+    cfg_opc: Optional[Dict[str, Any]] = None,
+) -> List[str]:
+    """
+    Atualiza as variáveis de measurement ('measurement' e 'measurement_medidor')
+    e adapta o sinóptico/buffers do dashboard de operação nos arquivos JSON em
+    <base_dir>/dashboards_grafana para refletir o perfil ativo.
+    Se pasta_saida for informada, salva também cópias atualizadas em <pasta_saida>/dashboards_grafana.
+    """
+    import json
+
+    med_base = str(measurement_destino or "").strip()
+    if not med_base:
+        return []
+    med_medidor = str(measurement_medidor or "").strip() or f"{med_base}_medidor"
+
+    if cfg_opc is None:
+        caminho_opc = os.path.join(base_dir, "config_opc_v4.json")
+        if os.path.exists(caminho_opc):
+            try:
+                with open(caminho_opc, "r", encoding="utf-8") as f_opc:
+                    cfg_opc = json.load(f_opc)
+            except Exception:
+                cfg_opc = None
+
+    pasta_dash = os.path.join(base_dir, "dashboards_grafana")
+    if not os.path.isdir(pasta_dash):
+        return []
+
+    mapa_vars = {
+        "measurement": med_base,
+        "measurement_medidor": med_medidor,
+    }
+    pasta_dash_saida = os.path.join(pasta_saida, "dashboards_grafana") if pasta_saida else None
+    if pasta_dash_saida:
+        os.makedirs(pasta_dash_saida, exist_ok=True)
+
+    atualizados: List[str] = []
+    for nome_arq in sorted(os.listdir(pasta_dash)):
+        if not nome_arq.endswith(".json"):
+            continue
+        caminho_arq = os.path.join(pasta_dash, nome_arq)
+        try:
+            with open(caminho_arq, "r", encoding="utf-8") as f:
+                dash = json.load(f)
+        except Exception as e:
+            logger.warning(f"[Dashboards Grafana] Erro ao ler '{caminho_arq}': {e}")
+            continue
+
+        alterado = False
+        templating = dash.get("templating", {})
+        lista_vars = templating.get("list", []) if isinstance(templating, dict) else []
+        for var in lista_vars:
+            if not isinstance(var, dict):
+                continue
+            nome_var = var.get("name")
+            if nome_var not in mapa_vars:
+                continue
+            novo_val = mapa_vars[nome_var]
+            cur = var.get("current") if isinstance(var.get("current"), dict) else {}
+            if var.get("query") != novo_val or cur.get("text") != novo_val or cur.get("value") != novo_val:
+                var["query"] = novo_val
+                var["current"] = {"text": novo_val, "value": novo_val}
+                alterado = True
+
+        if nome_arq == "dashboard_segue_v4_operacao.json" and isinstance(cfg_opc, dict):
+            if _adaptar_dashboard_operacao_por_opc(dash, cfg_opc):
+                alterado = True
+
+        if alterado:
+            with open(caminho_arq, "w", encoding="utf-8") as f:
+                json.dump(dash, f, indent=2, ensure_ascii=False)
+                f.write("\n")
+            atualizados.append(nome_arq)
+
+        if pasta_dash_saida:
+            caminho_saida = os.path.join(pasta_dash_saida, nome_arq)
+            with open(caminho_saida, "w", encoding="utf-8") as f:
+                json.dump(dash, f, indent=2, ensure_ascii=False)
+                f.write("\n")
+
+    return atualizados
+

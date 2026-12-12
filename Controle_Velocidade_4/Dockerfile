@@ -20,6 +20,7 @@ RUN pip install --no-cache-dir \
 
 # Cópia direta dos arquivos da aplicação para a imagem (sem necessidade de volumes de código)
 COPY cliente_opc_v4.py /app/cliente_opc_v4.py
+COPY calibrar_medidor_v4.py /app/calibrar_medidor_v4.py
 COPY gravador_grafana_v4.py /app/gravador_grafana_v4.py
 COPY medidor_ganho_continuo_v4.py /app/medidor_ganho_continuo_v4.py
 COPY funcao_controle_v4.py /app/funcao_controle_v4.py

@@ -36,7 +36,7 @@ Esta é a fronteira exata do motor de controle (`ControladorVelocidadeV4.calcula
 | **`b3`** (0–100%) | Sensores de `buffers.B3` | `Col_Buffer_Saida` | **Obrigatório (Saída Imediata):** evita engavetamento/quebra na saída, aciona modulação leve ou profunda e trava o Sprint. |
 | **`b4`** (0–100%) | Sensores de `buffers.B4` | `Col_Buffer_Pos_Saida` | **Opcional (Feedforward Jusante):** antecipa acúmulo vindo do fim de linha (ex: Rotuladoras/Empacotadora). |
 | **`v_in`** (CPH) | `maquinas.tag_velocidade_montante` | `COL_V_Entrada` | Velocidade da máquina imediata a montante de B2 (ex: UIP/ECI). Pondera o feedforward de B1 e ativa o *Fast-Path* em quedas bruscas de B2. |
-| **`v_atual`** (CPH) | `maquinas.tag_velocidade_atual` | `COL_V_ECH` | Velocidade real atual da Enchedora. Governa a trava de segurança do Sprint (`>= 98%` para entrar, `< 95%` corta). |
+| **`v_atual`** (CPH) | `maquinas.tag_velocidade_atual` | `COL_V_ECH` | Velocidade real atual da Enchedora. Governa a trava de segurança do Sprint (`>= 99.5%` para entrar, `< 95%` corta). |
 | **`v_out`** (CPH) | `maquinas.tag_velocidade_jusante` | `COL_V_Saida` | Velocidade da máquina imediata a jusante de B3 (ex: Pasteurizador). Pondera o déficit de escoamento de B3/B4, a modulação profunda e a tendência `dV_out/dt` de retomada. |
 | **`delta_t_s`** (s) | `controle.ciclo_controle_s` (padrão 10s) | Passo temporal do CSV (ex: 30s) | Base de tempo para derivada `dV_out/dt`, cálculo da rampa *slew-rate* e temporização mínima do Sprint. |
 
@@ -157,11 +157,11 @@ Quando a linha está folgada, a Enchedora pode acelerar acima de 100% até `v_sp
 * `saida_apta_sprint = (b3_f <= limiar_folga_b3) or (v_out >= 0.85 * vel_nom)`
 
 ### 7.2 Trava de Segurança por Velocidade Real da Enchedora
-O "100%" real de operação é ditado pelo operador na IHM. Se a Enchedora estiver rebaixada na IHM (ex: 95% por restrição mecânica, lubrificação ou qualidade) ou ainda em rampa abaixo de 98%, **o Sprint é terminantemente bloqueado**:
-* **Bloqueio de entrada (`trava_sprint_bloqueado`):** `v_atual < 0.98 * vel_nom`.
+O "100%" real de operação é ditado pelo operador na IHM. Se a Enchedora estiver rebaixada na IHM (ex: 99% ou 95% por restrição mecânica, lubrificação ou qualidade) ou ainda em rampa abaixo de 99.5%, **o Sprint é terminantemente bloqueado**:
+* **Bloqueio de entrada (`trava_sprint_bloqueado`):** `v_atual < 0.995 * vel_nom`.
 * **Condição de ativação:** `b2_f >= b2_liga` E `b3_f <= b3_liga` E `saida_apta_sprint` E `not trava_sprint_bloqueado`.
 * **Corte imediato (ignora `tempo_minimo_sprint_s`):** desarma na hora se `b2_f <= b2_lim`, ou `b3_f >= b3_lim`, ou `(not b3_folgado and v_out < 0.70 * vel_nom)`, ou `v_atual < 0.95 * vel_nom`.
-* **Corte por histerese normal:** se `b2_f < b2_desliga`, `b3_f > b3_desliga`, `not saida_apta_sprint` ou `v_atual < 0.98 * vel_nom`, desarma após cumprir `tempo_minimo_sprint_s` (padrão `0.0` na função base, `60.0`s no `config_opc_v4.json`).
+* **Corte por histerese normal:** se `b2_f < b2_desliga`, `b3_f > b3_desliga`, `not saida_apta_sprint` ou `v_atual < 0.995 * vel_nom`, desarma após cumprir `tempo_minimo_sprint_s` (padrão `0.0` na função base, `60.0`s no `config_opc_v4.json`).
 * **Teto rígido:** `v_teto_sprint = vel_nom if trava_sprint_bloqueado else v_sprint`.
 
 ---

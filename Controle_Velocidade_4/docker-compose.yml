@@ -18,7 +18,7 @@ services:
       - TEMPO_RAMPA_DESCIDA_S=${TEMPO_RAMPA_DESCIDA_S:-10.0} # Rampa de desaceleração em segundos
       - MEDIDOR_LIMIAR_PARADA_CPH=${MEDIDOR_LIMIAR_PARADA_CPH:-} # Opcional: se vazio, usa limiar_parada_cph do config_opc_v4.json (ex: 18000.0)
       - MEDIDOR_DELTA_MIN_GF=${MEDIDOR_DELTA_MIN_GF:-1.0}              # Só grava no InfluxDB quando novo ganho >= 1 gf
-      - TRAVA_ENTRADA_INVERTIDA=${TRAVA_ENTRADA_INVERTIDA:-false}      # true se CLP usar 1=Aberta e 0=Fechada
+      - TRAVA_ENTRADA_INVERTIDA=${TRAVA_ENTRADA_INVERTIDA:-}           # Opcional: se vazio, usa config_opc_v4.json (trava_entrada_invertida / sinal_trava_aberta=1)
     volumes:
       - ./config_opc_v4.json:/app/config_opc_v4.json
       - ./parametros_controle_v4.json:/app/parametros_controle_v4.json

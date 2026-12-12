@@ -49,6 +49,17 @@ def copiar_arquivo_seguro(origem: str, destino: str) -> bool:
         print(f"⚠️ Aviso ao copiar '{os.path.basename(origem)}' para '{destino}': {e}")
         return False
 
+def resolver_sprint_config(cfg: dict, vel_nominal: float, fator_padrao: float = 1.050011):
+    """Resolve (velocidade_sprint_cph, fator_sobremarcha) priorizando Velocidade_Sprint_CPH sobre Fator_Sobremarcha."""
+    val_sprint_cph = cfg.get("Velocidade_Sprint_CPH", None)
+    if val_sprint_cph is not None and float(val_sprint_cph) > 0 and vel_nominal > 0:
+        vel_sprint = float(val_sprint_cph)
+        fator = vel_sprint / vel_nominal
+    else:
+        fator = float(cfg.get("Fator_Sobremarcha", fator_padrao))
+        vel_sprint = vel_nominal * fator
+    return vel_sprint, fator
+
 # =====================================================================
 # 1. CARREGAMENTO DE CONFIGURAÇÕES E DADOS (MULTI-CERVEJARIA / MULTI-LINHA)
 # =====================================================================
@@ -212,14 +223,10 @@ if os.path.exists(ARQUIVO_CONFIG):
             MAX_MODULACAO = float(cfg.get("Max_Modulacao", MAX_MODULACAO))
             val_nom = cfg.get("Velocidade_Nominal_ECH", None)
             if val_nom is not None: VELOCIDADE_NOMINAL_ECH = float(val_nom)
-            
-            val_sprint_cph = cfg.get("Velocidade_Sprint_CPH", None)
-            if val_sprint_cph is not None and float(val_sprint_cph) > 0 and VELOCIDADE_NOMINAL_ECH > 0:
-                VELOCIDADE_SPRINT_CPH = float(val_sprint_cph)
-                FATOR_SOBREMARCHA = VELOCIDADE_SPRINT_CPH / VELOCIDADE_NOMINAL_ECH
-            else:
-                FATOR_SOBREMARCHA = float(cfg.get("Fator_Sobremarcha", FATOR_SOBREMARCHA))
-                VELOCIDADE_SPRINT_CPH = VELOCIDADE_NOMINAL_ECH * FATOR_SOBREMARCHA
+
+            VELOCIDADE_SPRINT_CPH, FATOR_SOBREMARCHA = resolver_sprint_config(
+                cfg, VELOCIDADE_NOMINAL_ECH, FATOR_SOBREMARCHA
+            )
             MAX_RAMPA_CPH_PASSO = float(cfg.get("Max_Rampa_CPH_Passo", MAX_RAMPA_CPH_PASSO))
             PCT_RAMPA_SUBIDA = float(cfg.get("Pct_Rampa_Subida_Passo", PCT_RAMPA_SUBIDA))
             PCT_RAMPA_DESCIDA = float(cfg.get("Pct_Rampa_Descida_Passo", PCT_RAMPA_DESCIDA))
@@ -398,7 +405,7 @@ def calcular_fronteiras_e_limites_dinamicos(
     """
     vel_nom = float(cfg.get("Velocidade_Nominal_ECH", 90000.0))
     t_desc_s = float(cfg.get("Tempo_Rampa_Descida_s", 10.0))
-    f_sprint = float(cfg.get("Fator_Sobremarcha", 1.05))
+    _, f_sprint = resolver_sprint_config(cfg, vel_nom, 1.05)
     min_mod_prof = float(cfg.get("Min_Modulacao_Profunda", 0.722))
     limiar_manut = float(cfg.get("Limiar_Velocidade_Manutencao", 10000.0))
     
@@ -671,7 +678,7 @@ def simular_controle_v4(x_params, override_vel_nominal=None):
 
     b3_folgado_arr = (b3_hist <= limiar_folga_b3)
     saida_apta_arr = b3_folgado_arr | (v_out_real_hist >= 0.85 * vel_nominal)
-    trava_sprint_ok = (v_ech_real_hist >= 0.98 * vel_nominal)
+    trava_sprint_ok = (v_ech_real_hist >= 0.995 * vel_nominal)
     cond_entrada_arr = (b2_hist >= b2_sprint_on) & (b3_hist <= b3_sprint_on) & saida_apta_arr & trava_sprint_ok
     cond_corte_arr = (b2_hist <= b2_lim) | (b3_hist >= b3_lim) | ((~b3_folgado_arr) & (v_out_real_hist < 0.70 * vel_nominal)) | (v_ech_real_hist < 0.95 * vel_nominal)
     cond_saida_arr = (b2_hist < b2_sprint_off) | (b3_hist > b3_sprint_off) | (~saida_apta_arr) | (~trava_sprint_ok)
@@ -865,7 +872,7 @@ melhores_params, melhor_score, hist_scores = cma_es(
     func=obj_cma,
     x0=x_inicial,
     sigma0=1.8,
-    max_iter=150
+    max_iter=200
 )
 
 # Execução final com os melhores parâmetros
@@ -1029,7 +1036,16 @@ if os.path.exists(caminho_opc_leitura):
                 corte_detectado = max(corte_base, float(round((pico_rastejo * 1.15) / 500.0) * 500.0))
             else:
                 corte_detectado = float(corte_base)
-            trava_inv = bool(cfg["Trava_Entrada_Invertida"]) if ("cfg" in locals() and isinstance(cfg, dict) and "Trava_Entrada_Invertida" in cfg) else bool(cfg_opc.get("maquinas", {}).get("trava_entrada_invertida", False))
+            sinal_opc = cfg_opc.get("telemetria_influx", {}).get("sinal_trava_aberta", 0)
+            try:
+                sinal_opc_inv = int(sinal_opc) == 1
+            except (TypeError, ValueError):
+                sinal_opc_inv = str(sinal_opc).strip().lower() in ["true", "1", "yes", "sim"]
+            trava_inv = (
+                bool(cfg["Trava_Entrada_Invertida"])
+                if ("cfg" in locals() and isinstance(cfg, dict) and "Trava_Entrada_Invertida" in cfg)
+                else (bool(cfg_opc.get("maquinas", {}).get("trava_entrada_invertida", False)) or sinal_opc_inv)
+            )
             cfg_opc["telemetria_influx"]["velocidade_quando_trava_acionada"] = float(corte_detectado)
             cfg_opc["telemetria_influx"].pop("limiar_parada_cph", None)
             cfg_opc["telemetria_influx"].pop("limiar_regime_off_cph", None)
@@ -1042,9 +1058,7 @@ if os.path.exists(caminho_opc_leitura):
             if "cfg" in locals() and isinstance(cfg, dict):
                 if "Col_Status_Maquina" in cfg and cfg["Col_Status_Maquina"]:
                     cfg_opc["maquinas"]["tag_status_maquina"] = str(cfg["Col_Status_Maquina"])
-                if "Trava_Entrada_Invertida" in cfg:
-                    cfg_opc["maquinas"]["trava_entrada_invertida"] = bool(cfg["Trava_Entrada_Invertida"])
-            cfg_opc["maquinas"].setdefault("trava_entrada_invertida", False)
+            cfg_opc["maquinas"]["trava_entrada_invertida"] = bool(trava_inv) if "trava_inv" in locals() else bool(cfg_opc["maquinas"].get("trava_entrada_invertida", False))
             modificado = True
         if "controle" in cfg_opc and isinstance(cfg_opc["controle"], dict):
             cfg_opc["controle"]["fator_sprint"] = round(fator_sprint_opt, 6)
@@ -1060,6 +1074,15 @@ if os.path.exists(caminho_opc_leitura):
                 json.dump(cfg_opc, f_opc, indent=2, ensure_ascii=False)
             copiar_arquivo_seguro(caminho_opc_perfil, caminho_opc_raiz)
             print(f"➔ 'config_opc_v4.json' atualizado com measurement='{normalizar_nome_tabela(unidade, linha, '_v4')}' e sincronizado na raiz.")
+            try:
+                from gravador_grafana_v4 import sincronizar_dashboards_grafana
+                tel_opc = cfg_opc.get("telemetria_influx", {})
+                med_dest = tel_opc.get("measurement_destino") or normalizar_nome_tabela(unidade, linha, "_v4")
+                med_med = tel_opc.get("measurement_medidor") or f"{med_dest}_medidor"
+                sincronizar_dashboards_grafana(BASE_DIR, med_dest, med_med, pasta_saida=pasta_saida)
+                print(f"➔ Dashboards Grafana sincronizados para '{med_dest}' e '{med_med}'.")
+            except Exception as e_dash:
+                print(f"⚠️ Aviso ao sincronizar dashboards Grafana: {e_dash}")
     except Exception as e:
         print(f"⚠️ Aviso ao sincronizar 'config_opc_v4.json': {e}")
 
@@ -1076,6 +1099,8 @@ if os.path.exists(caminho_col_leitura):
         cfg_col["linha"] = str(linha)
         cfg_col["Grafana_Measurement"] = normalizar_nome_tabela(unidade, linha)
         cfg_col["Min_Modulacao"] = round(min_mod_opt, 3)
+        cfg_col["Velocidade_Sprint_CPH"] = round(VELOCIDADE_SPRINT_CPH, 1)
+        cfg_col["Fator_Sobremarcha"] = round(fator_sprint_opt, 6)
         cfg_col.pop("Otimizar_Min_Modulacao", None)
         cfg_col.pop("Min_Modulacao_Min", None)
         cfg_col.pop("Min_Modulacao_Max", None)
