@@ -1,0 +1,46 @@
+===========================================================================
+   RELATÓRIO FINAL DO OTIMIZADOR DE VELOCIDADE V4: Itapissuma (Linha 541)   
+===========================================================================
+➔ Unidade / Cervejaria                  : Itapissuma
+➔ Linha de Produção                     : 541
+➔ Tabela no Grafana (Measurement)       : itapissuma_541
+➔ Tabela Telemetria V4                  : itapissuma_541_v4
+➔ Produção Real Registrada no Histórico : 66,426,068 unidades.
+➔ Produção Simulada Otimizada V4       : 91,606,685 unidades.
+➔ GANHO DE PRODUÇÃO ESTIMADO (V4)       : +25,180,617 unidades (+37.91%)
+
+[MÉTRICAS DE PARADAS E ESTABILIDADE DE PROCESSO]
+➔ Amostras em Risco de Soco Mecânico no Histórico : 41467
+➔ Amostras em Risco na Simulação Otimizada V4      : 6203
+➔ Amostras Críticas Evitadas                       : 35264 (85.0% de melhoria)
+➔ Tempo Extra de Uptime Recuperado                : 293h 52min
+
+[DISTRIBUIÇÃO DOS MOTIVOS DE OPERAÇÃO NO HISTÓRICO]
+   ↳ [ID 10 - FALTA_ENTRADA_B2          ]:  76978 amostras ( 29.9%) | Falta de Garrafas no Buffer de Entrada (B2 ECI-Enchedora)
+   ↳ [ID  0 - NORMAL_FULL               ]:  69588 amostras ( 27.1%) | Velocidade Nominal (100%) - Fluxo Normal
+   ↳ [ID 99 - PARADA_PROPRIA_ENCHEDORA  ]:  33615 amostras ( 13.1%) | Parada Local da Enchedora (Falha Mecânica / Elétrica / Operador / Cacos / Válvulas com Linha Apta)
+   ↳ [ID 91 - PARADA_INTERTRAV_ENTRADA_ECI]:  19702 amostras (  7.7%) | Parada Crítica do CLP por Falta de Garrafas na Entrada (B2 <= 10%)
+   ↳ [ID 80 - MAQUINA_SAIDA_LENTA       ]:  15620 amostras (  6.1%) | Balanço de Massa: Máquina da Saída (Pasteurizador) operando em velocidade reduzida
+   ↳ [ID 20 - ACUMULO_SAIDA_B3          ]:  12425 amostras (  4.8%) | Acúmulo de Garrafas no Buffer de Saída (B3 Enchedora-Pasteurizador)
+   ↳ [ID  1 - SPRINT_SOBREVELOCIDADE    ]:   9663 amostras (  3.8%) | Sobrevelocidade / Sprint (> 100%) - Linha Desimpedida
+   ↳ [ID 92 - PARADA_INTERTRAV_SAIDA_PASTEURIZADOR]:   9117 amostras (  3.5%) | Parada Crítica do CLP por Acúmulo de Garrafas na Saída (B3 >= 90%)
+   ↳ [ID 70 - MAQUINA_ENTRADA_LENTA     ]:   3670 amostras (  1.4%) | Balanço de Massa: Máquina da Entrada (ECI) operando em velocidade reduzida
+   ↳ [ID 25 - RETOMADA_ACELERANDO_SAIDA ]:   3073 amostras (  1.2%) | Saída com Acúmulo, mas Máquina da Saída Acelerando (Retomada Sincronizada)
+   ↳ [ID 30 - CONFLITO_ENTRADA_SAIDA    ]:   2010 amostras (  0.8%) | Duplo Conflito: Falta na Entrada (B2) e Acúmulo na Saída (B3) simultâneos
+   ↳ [ID 60 - LIMITADOR_RAMPA_MECANICA  ]:    674 amostras (  0.3%) | Transição em Rampa Suave Limitada pelo Slew Rate Mecânico
+   ↳ [ID 40 - FEEDFORWARD_ALERTA_B1     ]:    538 amostras (  0.2%) | Alerta Feedforward: Falta Extrema na Entrada (B1 Despaletizadora)
+   ↳ [ID 50 - FEEDFORWARD_ALERTA_B4     ]:    392 amostras (  0.2%) | Alerta Feedforward: Acúmulo Extremo na Saída (B4 Pós-Pasteurizador)
+   ↳ [ID 90 - PARADA_SEGURANCA_BUFFER   ]:     34 amostras (  0.0%) | Parada de Segurança do CLP por Zona Crítica de Buffer
+
+[PARÂMETROS OTIMIZADOS V4]
+➔ Velocidade Nominal Enchedora: 60,000 CPH
+➔ Piso de Modulação (CMA-ES)  : 85.0% (51,000 CPH) [Busca Automática: 85% a 95%]
+➔ Teto Sprint / Sobrevelocidade: 103.3% (62,000 CPH)
+➔ Histerese Sprint B2 (CMA-ES) : Liga >= 50.0% (+25.0%) | Desliga < 34.5% (+9.5%)
+➔ Rampa Mecânica Máxima (Slew) : 1000 CPH por passo de 30s (33.3 CPH/s)
+➔ Gatilho Falta Entrada (B2)   : < 25.0% (Rampa: 15.8%)
+➔ Gatilho Acúmulo Saída (B3)   : > 84.8% (Rampa: 20.0%)
+➔ Feedforward Extremo B1       : < 23.9% (Margem: 25.0%)
+➔ Feedforward Extremo B4       : > 76.4% (Margem: 15.0%)
+➔ Fator Retomada Sincronizada  : 20.4% de alívio quando a jusante está acelerando
+===========================================================================

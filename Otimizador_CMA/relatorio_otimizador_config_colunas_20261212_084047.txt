@@ -1,0 +1,42 @@
+
+=================================================================
+   RELATÓRIO FINAL DO OTIMIZADOR: CONFIGURAÇÃO OTIMIZADA DA LINHA   
+=================================================================
+➔ Produção Real Registrada no Histórico: 70628161 unidades.
+➔ Produção Simulada Otimizada : 76176237 unidades.
+➔ GANHO DE PRODUÇÃO ESTIMADO  : +5548075 unidades (+7.86%)
+
+[MÉTRICAS DE PARADAS DE MÁQUINA (0 CPH)]
+➔ Paradas por Falta/Acúmulo (Buffers):
+   ↳ No histórico original : 10434 amostras
+   ↳ Na simulação Otimizada : 9845 amostras
+   ↳ EVITADAS PELO OTIMIZADOR  : 589 amostras (5.6% de melhoria)
+   ↳ Amostras críticas de buffer mantidas em marcha reduzida: 108493 amostras
+➔ Paradas por Motivos Externos (Mecânica/Operador):
+   ↳ No histórico original : 9798 amostras
+   ↳ Na simulação Otimizada : 9798 amostras
+
+[VELOCIDADE ALTA (100%)]
+➔ Ação: Enchedora → 100.0% (52000 CPH)
+➔ Condições para rodar a 100% (Todos os pulmões ativos na faixa segura):
+   ↳ Nível do Pulmão UIP-ECH (Entrada)        > 31.8%
+   ↳ Nível do Pulmão ECH-PZ (Saída)           < 83.0%
+   ↳ Nível do Pulmão PZ-EPC (Pós Saída)       < 74.0%
+
+[CADEIA DE ENTRADA - PROTEÇÃO CONTRA FALTA DE GARRAFAS]
+ 1. Tela Falta UIP-ECH (Interno):
+    ↳ Gatilho REDUZIR (Start): nível ABAIXO de 26.8% → Ação: Enchedora → 95.0% (49400 CPH)
+    ↳ Gatilho LIGAR   (Clear): nível ACIMA de 31.8%
+
+-----------------------------------------------------------------
+[CADEIA DE SAÍDA - PROTEÇÃO CONTRA ACÚMULO / ENGARRAFAMENTO]
+ 1. Tela Acúmulo ECH-PZ (Interno - Mais Próximo):
+    ↳ Gatilho REDUZIR (Start): nível ACIMA de 88.0% → Ação: Enchedora → 95.0% (49400 CPH)
+    ↳ Gatilho LIGAR   (Clear): nível ABAIXO de 83.0%
+
+ 2. Tela Acúmulo PZ-EPC (Extremo - Mais Afastado):
+    ↳ Gatilho REDUZIR (Start): nível ACIMA de 79.0% → Ação: Enchedora → 95.0% (49400 CPH)
+    ↳ Gatilho LIGAR   (Clear): nível ABAIXO de 74.0%
+    ↳ [Recomendação]: Acionar prioritariamente quando a máquina de jusante estiver com velocidade reduzida.
+=================================================================
+Pronto! Use esses parâmetros nas suas regras de controle do CLP.

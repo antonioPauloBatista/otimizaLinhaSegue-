@@ -540,12 +540,18 @@ class ClienteOPCV4:
                 margem_sprint_b2_desliga=margem_desliga,
                 tempo_minimo_sprint_s=t_min_sprint
             )
-        # Verifica se B1 possui setores físicos cadastrados
+        # Verifica se B1 e B4 possuem setores físicos cadastrados
         tem_b1_cfg = bool(self.gerenciador_buffers.buffers.get("b1") and self.gerenciador_buffers.buffers["b1"].setores)
         if hasattr(self.controlador, "tem_b1"):
             self.controlador.tem_b1 = tem_b1_cfg
             if not tem_b1_cfg:
                 logger.info("ℹ️ Buffer B1 sem setores físicos cadastrados: Regra de B1 desativada no Controlador V4.")
+
+        tem_b4_cfg = bool(self.gerenciador_buffers.buffers.get("b4") and self.gerenciador_buffers.buffers["b4"].setores)
+        if hasattr(self.controlador, "tem_b4"):
+            self.controlador.tem_b4 = tem_b4_cfg
+            if not tem_b4_cfg:
+                logger.info("ℹ️ Buffer B4 sem setores físicos cadastrados: Regra de B4 desativada no Controlador V4.")
 
         logger.info(
             f"⚙️ Parâmetros de controle ativos: ciclo={self.ciclo_controle_s}s, "
@@ -656,8 +662,14 @@ class ClienteOPCV4:
                 cfg_lim_med = cfg_telemetria.get("velocidade_quando_trava_acionada", cfg_telemetria.get("limiar_parada_cph"))
                 lim_parada_med = float(env_lim_med) if env_lim_med else (float(cfg_lim_med) if cfg_lim_med is not None else None)
                 delta_min_med = float(_get_env("MEDIDOR_DELTA_MIN_GF") or 1.0)
-                taxa_risco_med = float(cfg_telemetria.get("taxa_risco_zona_parada", 0.12))
-                custo_parada_med = float(cfg_telemetria.get("custo_medio_parada_gf", 1500.0))
+                taxa_risco_cfg = cfg_telemetria.get("taxa_risco_zona_parada")
+                if taxa_risco_cfg is None:
+                    taxa_risco_cfg = params_ia.get("taxa_risco_zona_parada", 0.12)
+                custo_parada_cfg = cfg_telemetria.get("custo_medio_parada_gf")
+                if custo_parada_cfg is None:
+                    custo_parada_cfg = params_ia.get("custo_medio_parada_gf", 1500.0)
+                taxa_risco_med = float(taxa_risco_cfg)
+                custo_parada_med = float(custo_parada_cfg)
                 self.medidor_ganho = MedidorGanhoContinuoV4(
                     b2_lim=float(getattr(self.controlador, "b2_lim", 25.0) or 25.0),
                     b3_lim=float(getattr(self.controlador, "b3_lim", 87.04) or 87.04),

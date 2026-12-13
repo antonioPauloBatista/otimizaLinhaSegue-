@@ -38,11 +38,11 @@ Os buffers não se comportam como tanques de fluido contínuo; são esteiras com
 
 ---
 
-### 1.3 Pipeline de Tratamento de Sinais 100% em Software
+### 1.3 Pipeline de Tratamento de Sinais Causal em Software
 Para operar em esteiras com sensores ópticos com ruídos, gotas e reflexos sem exigir recalibração de campo:
-1. **Filtro Mediano Móvel (Janela N = 3):** Elimina quedas instantâneas espúrias (ex: leitura caindo de 60% para 18% por 1 ciclo e voltando para 60%).
-2. **Debounce de Persistência:** Distingue recipientes passando em alta velocidade de um acúmulo real e consolidado.
-3. **Filtro EWMA (Exponencial, fator alfa = 0.65):** Suaviza o chaveamento digital dos sensores discretos, gerando uma estimativa contínua da densidade de garrafas na esteira.
+1. **Filtro EWMA Causal (`alpha = 0.25` @ `10s`):** Suaviza o chaveamento digital dos sensores discretos no tempo real e no otimizador (escalado automaticamente para o `time_step` do CSV), sem olhar amostras futuras.
+2. **Fast-Path / Bypass Dinâmico Simétrico (B2 e B3):** Contorna o EWMA imediatamente em quedas bruscas de entrada (`B2`, `v_in < 20%`) ou acúmulos súbitos de saída (`B3`, `v_out < 20%`), mantendo o estado interno do filtro sincronizado com o salto.
+3. **Filtro EWMA na Derivada de Retomada (`trend_vout`, `alpha = 0.5`):** Evita disparos falsos de aceleração da saída por ruído OPC em ciclos de 10s.
 
 ---
 
@@ -57,8 +57,8 @@ A taxa de aceleração e desaceleração é ajustada de forma física e direta e
 
 ### 1.5 Trava de Segurança do Sprint por Velocidade Real da Enchedora
 * **Regra de Processo Inegociável:** O verdadeiro 100% da fábrica é definido pelo operador na IHM. Se a enchedora estiver operando abaixo da velocidade nominal de projeto (ex.: operador rebaixou 5% na IHM por restrição mecânica, operacional, de embalagem ou lubrificação), o Sprint (sobrevelocidade) é **terminantemente bloqueado**.
-* **Intertravamento:** A sobremarcha só é autorizada se `V_atual >= 99.5% * V_nom` (máquina em regime nominal pleno; reduzir 1% na IHM para 99% já bloqueia o Sprint).
-* **Corte Imediato:** Se a enchedora estiver em Sprint e a velocidade medida cair abaixo de 95% da nominal, o Sprint é desarmado instantaneamente no mesmo ciclo.
+* **Intertravamento:** A sobremarcha só é autorizada se `V_atual >= 99.5% * V_nom` e sem alertas feedforward ativos em B1/B4 (`b1_alerta == 0` e `b4_alerta == 0`).
+* **Corte Imediato:** Se o operador rebaixar a velocidade abaixo de `99.5% * V_nom` na IHM (`trava_sprint_bloqueado`) ou surgir alerta feedforward relevante em B1/B4 (`>= 0.25`), o `sprint_ativo` é desarmado instantaneamente no mesmo ciclo (sem aguardar `tempo_minimo_sprint_s`).
 * **Defesa em Profundidade:** Tanto o controlador de tempo real (`funcao_controle_v4.py`) quanto o simulador do gêmeo digital (`otimizador_velocidade_v4.py`) aplicam a trava diretamente.
 
 ---
@@ -72,17 +72,18 @@ Linha Completa (4 Buf.):  [DPL] ──> ( B1 ) ──> [ ECI/UIP ] ──> ( B2 
 ```
 
 * **Detecção Automática:**
-  * Se `Col_Buffer_Antes_Entrada` no `config_colunas.json` for vazio (`""` ou `null`), ou se no `config_opc_v4.json` o buffer B1 não contiver setores físicos configurados (`setores: []`), o sistema desativa B1 automaticamente (`tem_b1 = False`).
+  * Se `Col_Buffer_Antes_Entrada` ou `Col_Buffer_Pos_Saida` no `config_colunas.json` forem vazios (`""` ou `null`), ou se no `config_opc_v4.json` os buffers B1/B4 não tiverem setores físicos configurados (`setores: []`), o sistema desativa B1/B4 automaticamente (`tem_b1 = False` / `tem_b4 = False`).
 * **Tratamento no Gerenciador de Buffers (`gerenciador_buffers.py`):**
   * Para buffers de entrada não configurados (B1/B2 sem setores), o valor retornado é **100.0%** (pleno / sem restrição de fluxo).
   * Para buffers de saída não configurados (B3/B4 sem setores), o valor retornado é **0.0%** (vazio / desimpedido).
 * **Ajuste na Lógica Fuzzy e Defuzzificação (`funcao_controle_v4.py`):**
-  * Quando `tem_b1 = False`, o cálculo de pertinência de alerta do B1 é isolado (`b1_alerta = 0.0`) e retirado da média ponderada Takagi-Sugeno.
+  * Quando `tem_b1 = False` ou `tem_b4 = False`, as pertinências de alerta correspondentes são isoladas (`b1_alerta = 0.0` / `b4_alerta = 0.0`) e retiradas da média ponderada Takagi-Sugeno.
   * A proteção a montante é mantida integralmente via **Feedforward de Velocidade da máquina de entrada** (`V_in`).
   * Quando há múltiplas máquinas paralelas após B4 (ex.: `RT1` e `RT2`), os setores de ambos os ramos são somados no único percentual agregado `B4`.
-* **Otimizador CMA-ES Adaptativo (10 vs 12 Parâmetros Reais):**
-  * **Com B1 (`tem_b1 = True`):** Otimiza 12 parâmetros reais (limiares de B1..B4, rampas B2/B3, antecipações B1/B4, `peso_retomada`, `min_mod` e margens de histerese do Sprint).
-  * **Sem B1 (`tem_b1 = False`):** Otimiza 10 parâmetros reais (remove `b1_lim` e `antecipacao_b1`).
+* **Otimizador CMA-ES Adaptativo (8, 10 ou 12 Parâmetros Reais):**
+  * **Base B2+B3:** 8 parâmetros reais (`b2_lim`, `b3_lim`, rampas B2/B3, `peso_retomada`, `min_mod` e margens de histerese do Sprint).
+  * **Com B1 (`tem_b1 = True`):** +2 parâmetros (`b1_lim` e `antecipacao_b1`).
+  * **Com B4 (`tem_b4 = True`):** +2 parâmetros (`b4_lim` e `antecipacao_b4`).
   * **Teto de Sprint:** O teto `Velocidade_Sprint_CPH` / `Fator_Sobremarcha` é fixado pelo `config_colunas.json` como regra de engenharia.
 
 ---
@@ -98,9 +99,9 @@ Para baixar automaticamente o histórico da fábrica no formato exato esperado p
 
 ```bash
 cd Controle_Velocidade_4
-python3 obter_dados_grafana_v4.py --start -7d
+python3 obter_dados_grafana_v4.py --start -7d --intervalo-s 10
 ```
-* O script divide a busca em blocos diários para evitar timeouts no Grafana.
+* O script divide a busca em blocos diários para evitar timeouts no Grafana (padrão `10s`, alinhado ao ciclo de campo).
 * Gera automaticamente o arquivo `dados_completos_fabrica.csv` com as colunas já nomeadas e alinhadas por Timestamp.
 * Se a máquina tiver uma tag/coluna de status de produção, ela pode ser puxada adicionando `--status-col <nome_campo>`.
 
@@ -130,8 +131,9 @@ O arquivo [`config_colunas.json`](config_colunas.json) mapeia as colunas do seu 
   "Min_Modulacao_Profunda": 0.722,
   "Habilitar_Modulacao_Profunda": true,
   "Banda_Morta_CPH": 100.0,
-  "Alpha_Filtro_Buffer": 0.65,
-  "Janela_Mediana_Buffer": 3
+  "Alpha_EWMA_Campo_10s": 0.25,
+  "Usar_Filtro_Causal_V5": true,
+  "Usar_Malha_Fechada_V5": true
 }
 ```
 
@@ -171,15 +173,14 @@ python3 otimizador_velocidade_v4.py
 ```
 
 #### O que o otimizador faz durante a execução:
-1. Carrega os dados e aplica o pipeline anti-ruído (Mediana N=3 + EWMA 0.65).
+1. Carrega os dados, detecta o `time_step` do CSV e aplica o pipeline causal V5 (EWMA escalado ao `time_step` + Fast-Path B2/B3, sem olhar amostras futuras) + estimação robusta das capacidades `C_B2` e `C_B3`.
 2. **Detecta a topologia da linha:**
-   * Se `Col_Buffer_Antes_Entrada` estiver vazio (`""` ou `null`), ativa o modo **3 Buffers** e calibra **7 parâmetros reais** no CMA-ES (eliminando `b1_lim` e `antecipacao_b1`).
-   * Se preenchido, ativa o modo **4 Buffers** e calibra **9 parâmetros reais**.
+   * Ativa ou desativa `TEM_B1` e `TEM_B4` automaticamente conforme presença das colunas no CSV, ajustando o espaço de busca do CMA-ES entre **8, 10 ou 12 parâmetros reais**.
    * O piso seguro e o teto do sprint são mantidos como regras fixas de engenharia via `config_colunas.json`.
-3. Executa a calibração matemática via CMA-ES buscando a melhor combinação de limiares dos buffers e rampas mecânicas.
+3. Executa a calibração matemática via CMA-ES com **balanço de massa dinâmico incremental em malha fechada** (`simulador_v5.py`).
 4. **Recompila e salva** os módulos e parâmetros prontos:
-   * [`funcao_controle_v4.py`](funcao_controle_v4.py) (Função autônoma do controlador, com `self.tem_b1` sincronizado)
-   * [`parametros_controle_v4.json`](parametros_controle_v4.json) (Parâmetros ótimos com `tem_b1: false` quando aplicável)
+   * [`funcao_controle_v4.py`](funcao_controle_v4.py) (Função autônoma do controlador, com `self.tem_b1` e `self.tem_b4` sincronizados)
+   * [`parametros_controle_v4.json`](parametros_controle_v4.json) (Parâmetros ótimos com `tem_b1` e `tem_b4`)
    * [`obter_dados_grafana_v4.py`](obter_dados_grafana_v4.py) (Extrator de histórico Grafana com paridade de colunas)
    * [`controlador_velocidade_live_v4.py`](controlador_velocidade_live_v4.py) (Simulador interativo de bancada)
 5. **Gera as Imagens e Gráficos de Produção:**
@@ -358,10 +359,15 @@ Permite ao operador digitar valores manuais de buffers e velocidades no terminal
 python3 Controle_Velocidade_4/controlador_velocidade_live_v4.py
 ```
 
-### 5.2 Controlador Live via Grafana / InfluxDB
+### 5.2 Controlador Live e Auditoria via Grafana / InfluxDB
 Usado para auditoria e simulação em malha aberta a partir dos dados gravados no InfluxDB:
 ```bash
 python3 Controle_Velocidade_4/controlador_velocidade_grafana_v4.py
+```
+
+Para auditoria direta de ganho real em garrafas (`v_atual_cph` vs `velocidade_maquina_sem_controle_cph`, filtrando `segue_habilitado == True` e excluindo motivos locais `65` e `99`) cruzada com o medidor de eventos (`_medidor`):
+```bash
+python3 Controle_Velocidade_4/auditor_ganho_influx_v5.py --horas 24
 ```
 
 ---
@@ -409,7 +415,13 @@ python3 Controle_Velocidade_4/teste_unitario_v4.py
   * **Topologia sem B1 (Linha 512):** Valida que linhas sem B1 destravam o modo Sprint (105% / 94.501 CPH) com B2 abastecido e esteiras livres.
   * **Alternância de Topologia (3 vs 4 Buffers):** Garante compatibilidade bidirecional ao alternar `tem_b1` entre `True` e `False`.
 
-### 7.2 Teste de Sincronização e Integridade de Configurações (`teste_sincronizacao_configs.py`)
+### 7.2 Teste da Evolução V5 (`teste_v5.py`)
+Valida o filtro causal, o balanço de massa dinâmico em malha fechada (`C_B2`/`C_B3`) e a auditoria de ganho via InfluxDB:
+```bash
+python3 Controle_Velocidade_4/teste_v5.py
+```
+
+### 7.3 Teste de Sincronização e Integridade de Configurações (`teste_sincronizacao_configs.py`)
 Valida a paridade entre os arquivos de configuração do CLP (`config_opc_v4.json`), colunas históricas (`config_colunas.json`) e parâmetros treinados (`parametros_controle_v4.json`):
 ```bash
 python3 Controle_Velocidade_4/teste_sincronizacao_configs.py
@@ -417,7 +429,7 @@ python3 Controle_Velocidade_4/teste_sincronizacao_configs.py
 * **Itens verificados:**
   * Paridade de tags e velocidades nominais entre arquivos.
   * Consistência de limites físicos e rampas mecânicas.
-  * Consistência do flag `tem_b1` entre a configuração de buffers e a função de controle.
+  * Consistência dos flags `tem_b1` e `tem_b4` entre a configuração de buffers e a função de controle.
 
 ---
 
@@ -477,7 +489,7 @@ UNIDADE=Equatorial LINHA=512 docker compose up -d
 
 ## 📊 9. Calibrador Sob Demanda do Medidor (`docker-compose.calibrador.yml`)
 
-Para calcular `taxa_risco` e `custo_parada_gf` a partir do histórico `MODO_SOMBRA` gravado no InfluxDB (sem parar nem reiniciar o container principal `controlador-v4-opc`), utilize a stack separada [`docker-compose.calibrador.yml`](docker-compose.calibrador.yml) junto com o script [`calibrar_medidor_v4.py`](calibrar_medidor_v4.py).
+Para calcular `taxa_risco` e `custo_parada_gf` a partir do histórico `MODO_SOMBRA` gravado no InfluxDB em produção (complementando os valores já calibrados automaticamente pelo `otimizador_velocidade_v4.py` via CSV histórico em `parametros_controle_v4.json` e `config_opc_v4.json`), utilize a stack separada [`docker-compose.calibrador.yml`](docker-compose.calibrador.yml) junto com o script [`calibrar_medidor_v4.py`](calibrar_medidor_v4.py).
 
 ### 9.1 Pré-requisito (Imagem Atualizada no Servidor)
 Como o `docker-compose.calibrador.yml` não usa volumes relativos (para funcionar direto no editor web do Portainer), a imagem `controlador-v4-opc:latest` no servidor deve conter `/app/calibrar_medidor_v4.py`:

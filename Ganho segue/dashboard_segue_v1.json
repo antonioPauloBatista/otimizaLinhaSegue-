@@ -1,0 +1,1501 @@
+{
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "annotations"
+      }
+    ]
+  },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "links": [],
+  "panels": [
+    {
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": 0
+              },
+              {
+                "color": "green",
+                "value": 1000
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 5,
+        "x": 0,
+        "y": 0
+      },
+      "id": 10,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^ganho_gf$/",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "pluginVersion": "12.4.7",
+      "targets": [
+        {
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "buffers = from(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r[\"_measurement\"] == \"${linha}\" and r[\"_field\"] == \"accumulation_percentage\" and (r[\"buffer_name_generic\"] == \"eci_to_filler\" or r[\"buffer_name_generic\"] == \"filler_to_pasteurizer\"))\n  |> aggregateWindow(every: 1m, fn: mean, createEmpty: false)\n  |> map(fn: (r) => ({r with serie: r.buffer_name_generic}))\n  |> keep(columns: [\"_time\", \"_value\", \"serie\"])\n\nvelocidades = from(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r[\"_measurement\"] == \"${linha}\" and r[\"_field\"] == \"speed_actual_cph\" and (r[\"machine_name_local\"] == \"${maq_enchedora}\" or r[\"machine_name_local\"] == \"${maq_montante}\" or r[\"machine_name_local\"] == \"${maq_jusante}\"))\n  |> aggregateWindow(every: 1m, fn: mean, createEmpty: false)\n  |> map(fn: (r) => ({\n      r with\n      _value: float(v: r._value),\n      serie: if r.machine_name_local == \"${maq_enchedora}\" then \"FILLER_CPH\" else (if r.machine_name_local == \"${maq_montante}\" then \"UPSTREAM_CPH\" else \"DOWNSTREAM_CPH\")\n  }))\n  |> keep(columns: [\"_time\", \"_value\", \"serie\"])\n\nestado_lle = from(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r[\"_measurement\"] == \"${linha}\" and r[\"_field\"] == \"state\" and r[\"machine_name_local\"] == \"${maq_enchedora}\")\n  |> group(columns: [\"_field\", \"machine_name_local\"])\n  |> aggregateWindow(every: 1m, fn: last, createEmpty: false)\n  |> map(fn: (r) => ({r with _value: float(v: r._value), serie: \"FILLER_STATE\"}))\n  |> keep(columns: [\"_time\", \"_value\", \"serie\"])\n\nsegue_mod = from(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r[\"_measurement\"] == \"${linha}\" and r[\"_field\"] == \"modulation_status\" and r[\"machine_name_local\"] == \"${maq_enchedora}\")\n  |> group(columns: [\"_field\", \"machine_name_local\"])\n  |> aggregateWindow(every: 1m, fn: last, createEmpty: false)\n  |> map(fn: (r) => ({r with _value: if r._value then 1.0 else 0.0, serie: \"SEGUE_ON\"}))\n  |> keep(columns: [\"_time\", \"_value\", \"serie\"])\n\nbotao_campo = from(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r[\"_measurement\"] == \"${linha}\" and r[\"_field\"] == \"field_button\" and r[\"machine_name_local\"] == \"${maq_enchedora}\")\n  |> group(columns: [\"_field\", \"machine_name_local\", \"disabled_by_field_button\"])\n  |> aggregateWindow(every: 1m, fn: last, createEmpty: false)\n  |> map(fn: (r) => ({\n      r with\n      _value: if r._value != (r.disabled_by_field_button == \"True\" or r.disabled_by_field_button == \"true\") then 1.0 else 0.0,\n      serie: \"BTN_ON\"\n  }))\n  |> keep(columns: [\"_time\", \"_value\", \"serie\"])\n\nunion(tables: [buffers, velocidades, estado_lle, segue_mod, botao_campo])\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"serie\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => exists r.eci_to_filler and exists r.filler_to_pasteurizer and exists r.FILLER_CPH and exists r.UPSTREAM_CPH and exists r.DOWNSTREAM_CPH and exists r.FILLER_STATE and exists r.SEGUE_ON and exists r.BTN_ON)\n  |> sort(columns: [\"_time\"])\n  |> reduce(\n      identity: {\n        em_b2: false, fal_b2: false, ext_b2: false,\n        em_b3: false, fal_b3: false, ext_b3: false,\n        incursoes: 0, defesas: 0, falhas: 0,\n        em_parada: false, ext_parada: false, passos_parada: 0, gf_parada_atual: 0.0,\n        eventos_evitaveis: 0, gf_evitaveis_total: 0.0\n      },\n      fn: (r, accumulator) => {\n        parada_propria = (r.FILLER_STATE == 1.0) or (r.FILLER_STATE == 1024.0)\n        segue_desligado = (r.SEGUE_ON < 1.0) or (r.BTN_ON < 1.0)\n        falhou_b2_now = (r.FILLER_STATE == 8.0) or (r.FILLER_CPH <= float(v: ${vel_corte_cph}) and (not parada_propria))\n        falhou_b3_now = (r.FILLER_STATE == 16.0) or (r.FILLER_CPH <= float(v: ${vel_corte_cph}) and (not parada_propria))\n        ext_jus = (r.DOWNSTREAM_CPH <= 1000.0) or parada_propria or segue_desligado\n        ext_mont = (r.UPSTREAM_CPH <= 1000.0) or ext_jus\n        abre_b2 = (not accumulator.em_b2) and (r.eci_to_filler < float(v: ${b2_abre})) and (not ext_mont)\n        ativo_b2 = abre_b2 or accumulator.em_b2\n        fecha_b2 = accumulator.em_b2 and (r.eci_to_filler > float(v: ${b2_fecha}))\n        fal_b2_at = if abre_b2 then falhou_b2_now else (if accumulator.em_b2 then (accumulator.fal_b2 or falhou_b2_now) else false)\n        ext_b2_at = if abre_b2 then ext_mont else (if accumulator.em_b2 then (accumulator.ext_b2 or ext_mont) else false)\n        abre_b3 = (not accumulator.em_b3) and (r.filler_to_pasteurizer > float(v: ${b3_abre})) and (not ext_jus)\n        ativo_b3 = abre_b3 or accumulator.em_b3\n        fecha_b3 = accumulator.em_b3 and (r.filler_to_pasteurizer < float(v: ${b3_fecha}))\n        fal_b3_at = if abre_b3 then falhou_b3_now else (if accumulator.em_b3 then (accumulator.fal_b3 or falhou_b3_now) else false)\n        ext_b3_at = if abre_b3 then ext_jus else (if accumulator.em_b3 then (accumulator.ext_b3 or ext_jus) else false)\n        val_b2 = fecha_b2 and (not accumulator.ext_b2)\n        val_b3 = fecha_b3 and (not accumulator.ext_b3)\n\n        // Calculo empirico do custo medio da parada evitavel (< 10 min = 20 passos de 30s)\n        abre_parada = (not accumulator.em_parada) and (r.FILLER_CPH <= float(v: ${vel_corte_cph})) and (not ext_mont)\n        ativo_parada = abre_parada or accumulator.em_parada\n        fecha_parada = accumulator.em_parada and (r.FILLER_CPH >= (float(v: ${vel_nominal_cph}) * 0.85))\n        gf_step = if r.FILLER_CPH < float(v: ${vel_nominal_cph}) then (float(v: ${vel_nominal_cph}) - r.FILLER_CPH) * (60.0 / 3600.0) else 0.0\n        passos_at = if abre_parada then 1 else (if accumulator.em_parada then accumulator.passos_parada + 1 else 0)\n        gf_at = if abre_parada then gf_step else (if accumulator.em_parada then accumulator.gf_parada_atual + gf_step else 0.0)\n        ext_parada_at = if abre_parada then ext_mont else (if accumulator.em_parada then (accumulator.ext_parada or ext_mont) else false)\n        parada_valida = fecha_parada and (not accumulator.ext_parada) and (accumulator.passos_parada < 10)\n\n        return {\n          em_b2: ativo_b2 and (not fecha_b2), fal_b2: if fecha_b2 then false else fal_b2_at, ext_b2: if fecha_b2 then false else ext_b2_at,\n          em_b3: ativo_b3 and (not fecha_b3), fal_b3: if fecha_b3 then false else fal_b3_at, ext_b3: if fecha_b3 then false else ext_b3_at,\n          incursoes: accumulator.incursoes + (if val_b2 then 1 else 0) + (if val_b3 then 1 else 0),\n          defesas: accumulator.defesas + (if val_b2 and (not accumulator.fal_b2) then 1 else 0) + (if val_b3 and (not accumulator.fal_b3) then 1 else 0),\n          falhas: accumulator.falhas + (if val_b2 and accumulator.fal_b2 then 1 else 0) + (if val_b3 and accumulator.fal_b3 then 1 else 0),\n          em_parada: ativo_parada and (not fecha_parada),\n          ext_parada: if fecha_parada then false else ext_parada_at,\n          passos_parada: if fecha_parada then 0 else passos_at,\n          gf_parada_atual: if fecha_parada then 0.0 else gf_at,\n          eventos_evitaveis: accumulator.eventos_evitaveis + (if parada_valida then 1 else 0),\n          gf_evitaveis_total: accumulator.gf_evitaveis_total + (if parada_valida then accumulator.gf_parada_atual else 0.0)\n        }\n      }\n  )\n  |> map(fn: (r) => {\n      taxa_eff = if r.incursoes > 0 and r.falhas > 0 then float(v: r.falhas) / float(v: r.incursoes) else float(v: ${taxa_risco})\n      custo_eff = if r.eventos_evitaveis > 0 then r.gf_evitaveis_total / float(v: r.eventos_evitaveis) else float(v: ${custo_parada_gf})\n      return {\n        _time: v.timeRangeStop,\n        ganho_gf: float(v: r.defesas) * taxa_eff * custo_eff,\n        sobrevivencia_pct: if r.incursoes > 0 then float(v: r.defesas) / float(v: r.incursoes) * 100.0 else 100.0,\n        defesas: r.defesas,\n        incursoes: r.incursoes,\n        falhas: r.falhas,\n        taxa_risco_pct: if r.incursoes > 0 then float(v: r.falhas) / float(v: r.incursoes) * 100.0 else 0.0,\n        custo_parada_gf: if r.eventos_evitaveis > 0 then r.gf_evitaveis_total / float(v: r.eventos_evitaveis) else 0.0\n      }\n  })",
+          "refId": "A"
+        }
+      ],
+      "title": "Ganho — Paradas Evitadas (gf)",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Dashboard --"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 1,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": 0
+              },
+              {
+                "color": "orange",
+                "value": 70
+              },
+              {
+                "color": "green",
+                "value": 85
+              }
+            ]
+          },
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 5,
+        "x": 5,
+        "y": 0
+      },
+      "id": 11,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^sobrevivencia_pct$/",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "pluginVersion": "12.4.7",
+      "targets": [
+        {
+          "datasource": {
+            "type": "datasource",
+            "uid": "-- Dashboard --"
+          },
+          "panelId": 10,
+          "refId": "A"
+        }
+      ],
+      "title": "Taxa de Sobrevivência (%)",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Dashboard --"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": 0
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 5,
+        "x": 10,
+        "y": 0
+      },
+      "id": 12,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^defesas$/",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "pluginVersion": "12.4.7",
+      "targets": [
+        {
+          "datasource": {
+            "type": "datasource",
+            "uid": "-- Dashboard --"
+          },
+          "panelId": 10,
+          "refId": "A"
+        }
+      ],
+      "title": "Defesas (Segue Livrou)",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Dashboard --"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": 0
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 15,
+        "y": 0
+      },
+      "id": 13,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^incursoes$/",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "pluginVersion": "12.4.7",
+      "targets": [
+        {
+          "datasource": {
+            "type": "datasource",
+            "uid": "-- Dashboard --"
+          },
+          "panelId": 10,
+          "refId": "A"
+        }
+      ],
+      "title": "Incursões Críticas",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Dashboard --"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "orange",
+                "value": 1
+              },
+              {
+                "color": "red",
+                "value": 20
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 5,
+        "x": 19,
+        "y": 0
+      },
+      "id": 14,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^falhas$/",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "pluginVersion": "12.4.7",
+      "targets": [
+        {
+          "datasource": {
+            "type": "datasource",
+            "uid": "-- Dashboard --"
+          },
+          "panelId": 10,
+          "refId": "A"
+        }
+      ],
+      "title": "Falhas Reais (Falta / Acúmulo)",
+      "type": "stat"
+    },
+    {
+      "gridPos": {
+        "h": 5,
+        "w": 14,
+        "x": 0,
+        "y": 4
+      },
+      "id": 15,
+      "options": {
+        "code": {
+          "language": "plaintext",
+          "showLineNumbers": false,
+          "showMiniMap": false
+        },
+        "content": "| Parâmetro | Valor |\n|---|---|\n| **Linha / Máquinas** | Linha `${linha}` · `${maq_enchedora}` / `${maq_montante}` / `${maq_jusante}` |\n| **Velocidade Nominal / Corte** | `${vel_nominal_cph} CPH` · Corte `<= ${vel_corte_cph} CPH` |\n| **Segue Habilitado (Válido)** | `modulation_status = true` e `field_button != disabled_by_field_button` |\n| **Taxa de Risco / Custo (Dinâmico)** | Calculados no período (fallback: `${taxa_risco}` · `${custo_parada_gf} gf`) |\n| **Falta Entrada (`eci_to_filler`)** | Reduz `< ${b2_abre}%` · Libera `> ${b2_fecha}%` |\n| **Acúmulo Saída (`filler_to_pasteurizer`)** | Reduz `> ${b3_abre}%` · Libera `< ${b3_fecha}%` |\n| **Descarte Externo / Próprio / Desligado** | `${maq_montante}` ou `${maq_jusante} <= 1.000 CPH` · `${maq_enchedora}` state `1`/`1024` · Segue OFF |",
+        "mode": "markdown"
+      },
+      "pluginVersion": "12.4.7",
+      "title": "Constantes e Regras (Linha ${linha})",
+      "type": "text"
+    },
+    {
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "orange",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 5,
+        "x": 14,
+        "y": 4
+      },
+      "id": 3,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "pluginVersion": "12.4.7",
+      "targets": [
+        {
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "from(bucket: \"Segue\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => \n      r[\"_measurement\"] == \"${linha}\" and \n      r[\"_field\"] == \"actual_control_block\"\n  )\n  |> last()\n  |> map(fn: (r) => ({\n      r with\n      _value: if r._value == \"Nominal Speed\" or not exists r.priority then 0 else int(v: r.priority),\n      serie: \"Prioridade / Prioridad\"\n  }))\n  |> keep(columns: [\"_time\", \"_value\", \"serie\"])",
+          "refId": "A"
+        }
+      ],
+      "title": "Prioridade Atual",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "orange",
+                "value": 0
+              },
+              {
+                "color": "green",
+                "value": 100
+              }
+            ]
+          },
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 5,
+        "x": 19,
+        "y": 4
+      },
+      "id": 4,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "pluginVersion": "12.4.7",
+      "targets": [
+        {
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "from(bucket: \"Segue\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => \n      r[\"_measurement\"] == \"${linha}\" and \n      r[\"_field\"] == \"actual_control_block\"\n  )\n  |> last()\n  |> map(fn: (r) => ({\n      r with\n      _value: if r._value == \"Nominal Speed\" or not exists r.setpoint then 100.0 else float(v: r.setpoint),\n      serie: \"Setpoint Segue (%)\"\n  }))\n  |> keep(columns: [\"_time\", \"_value\", \"serie\"])",
+          "refId": "A"
+        }
+      ],
+      "title": "Setpoint Atual (%)",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Dashboard --"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 2,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": 0
+              },
+              {
+                "color": "orange",
+                "value": 70
+              },
+              {
+                "color": "green",
+                "value": 85
+              }
+            ]
+          },
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 12,
+        "x": 0,
+        "y": 9
+      },
+      "id": 16,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^taxa_risco_pct$/",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "pluginVersion": "12.4.7",
+      "targets": [
+        {
+          "datasource": {
+            "type": "datasource",
+            "uid": "-- Dashboard --"
+          },
+          "panelId": 10,
+          "refId": "A"
+        }
+      ],
+      "title": "Taxa de Risco Calculada (%)",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Dashboard --"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 1,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": 0
+              },
+              {
+                "color": "green",
+                "value": 1000
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 12,
+        "x": 12,
+        "y": 9
+      },
+      "id": 17,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^custo_parada_gf$/",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "pluginVersion": "12.4.7",
+      "targets": [
+        {
+          "datasource": {
+            "type": "datasource",
+            "uid": "-- Dashboard --"
+          },
+          "panelId": 10,
+          "refId": "A"
+        }
+      ],
+      "title": "Custo Médio da Parada Calculado (gf)",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "barWidthFactor": 0.6,
+            "drawStyle": "line",
+            "fillOpacity": 0,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "auto",
+            "showValues": false,
+            "spanNulls": true,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "red",
+                "value": 80
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "C"
+            },
+            "properties": [
+              {
+                "id": "custom.axisPlacement",
+                "value": "left"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 11,
+        "w": 24,
+        "x": 0,
+        "y": 13
+      },
+      "id": 2,
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "hideZeros": false,
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "pluginVersion": "12.4.7",
+      "targets": [
+        {
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "from(bucket: \"Segue\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => \n      r[\"_measurement\"] == \"${linha}\" and \n      r[\"_field\"] == \"actual_control_block\"\n  )\n  |> map(fn: (r) => ({\n      r with\n      _value: if r._value == \"Nominal Speed\" then 0 else int(v: r.priority),\n      serie: \"Prioridade / Prioridad\"\n  }))\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group(columns: [\"serie\"])\n  |> keep(columns: [\"_time\", \"_value\", \"serie\"])\n  |> sort(columns: [\"_time\"])",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "hide": true,
+          "query": "from(bucket: \"Segue\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => \n      r[\"_measurement\"] == \"${linha}\" and \n      r[\"_field\"] == \"state\" and\n      r[\"machine_name_local\"] == \"${maq_enchedora}\"\n  )\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> map(fn: (r) => ({\n      r with\n      _value: float(v: r._value),\n      serie: \"State\"\n  }))\n  |> group(columns: [\"serie\"])\n  |> keep(columns: [\"_time\", \"_value\", \"serie\"])\n  |> sort(columns: [\"_time\"])",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "from(bucket: \"Segue\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => \n      r[\"_measurement\"] == \"${linha}\" and \n      r[\"_field\"] == \"actual_control_block\"\n  )\n  |> map(fn: (r) => ({\n      r with\n      _value: if r._value == \"Nominal Speed\" or not exists r.setpoint then 100.0 else float(v: r.setpoint),\n      serie: \"Setpoint Segue (%)\"\n  }))\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> group(columns: [\"serie\"])\n  |> keep(columns: [\"_time\", \"_value\", \"serie\"])\n  |> sort(columns: [\"_time\"])",
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "from(bucket: \"Segue\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => \n      r[\"_measurement\"] == \"${linha}\" and \n      r[\"_field\"] == \"speed_actual_cph\" and\n      r[\"machine_name_local\"] == \"${maq_enchedora}\"\n  )\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> map(fn: (r) => ({\n      r with\n      _value: float(v: r._value),\n      serie: \"Velocidade/Velocidad\"\n  }))\n  |> group(columns: [\"serie\"])\n  |> keep(columns: [\"_time\", \"_value\", \"serie\"])\n  |> sort(columns: [\"_time\"])",
+          "refId": "D"
+        }
+      ],
+      "title": "Velocidade x Prioridade x Setpoint",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "Buffer (%)",
+            "axisPlacement": "left",
+            "barAlignment": 0,
+            "barWidthFactor": 0.6,
+            "drawStyle": "line",
+            "fillOpacity": 0,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "auto",
+            "showValues": false,
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": 0
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Enchedora (CPH)"
+            },
+            "properties": [
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              },
+              {
+                "id": "custom.axisLabel",
+                "value": "Velocidade (CPH)"
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 24,
+        "x": 0,
+        "y": 24
+      },
+      "id": 5,
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "hideZeros": false,
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "pluginVersion": "12.4.7",
+      "targets": [
+        {
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "buffers = from(bucket: \"Segue\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) =>\n      r[\"_measurement\"] == \"${linha}\" and\n      r[\"_field\"] == \"accumulation_percentage\" and\n      (\n        r[\"buffer_name_generic\"] == \"eci_to_filler\" or\n        r[\"buffer_name_generic\"] == \"filler_to_pasteurizer\"\n      )\n  )\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> movingAverage(n: 6)\n  |> map(fn: (r) => ({r with serie: r.buffer_name_local}))\n  |> keep(columns: [\"_time\", \"_value\", \"serie\"])\n\nvelocidade_lle = from(bucket: \"Segue\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) =>\n      r[\"_measurement\"] == \"${linha}\" and\n      r[\"_field\"] == \"speed_actual_cph\" and\n      r[\"machine_name_local\"] == \"${maq_enchedora}\"\n  )\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> map(fn: (r) => ({r with serie: \"Enchedora (CPH)\"}))\n  |> keep(columns: [\"_time\", \"_value\", \"serie\"])\n\nunion(tables: [buffers, velocidade_lle])\n  |> group(columns: [\"serie\"])",
+          "refId": "A"
+        }
+      ],
+      "title": "Buffers (%) x Velocidade ${maq_enchedora} (CPH)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "center",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true,
+            "inspect": false
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "_time"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Dia"
+              },
+              {
+                "id": "custom.align",
+                "value": "left"
+              },
+              {
+                "id": "custom.width",
+                "value": 170
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "ganho_gf"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Ganho (gf)"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "mode": "gradient",
+                  "type": "color-background"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "transparent",
+                      "value": null
+                    },
+                    {
+                      "color": "semi-dark-green",
+                      "value": 1
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "sobrevivencia_pct"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Sobrevivência (%)"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "mode": "lcd",
+                  "type": "gauge",
+                  "valueDisplayMode": "text"
+                }
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 100
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "red",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 75
+                    },
+                    {
+                      "color": "green",
+                      "value": 90
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "defesas"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Defesas"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "text",
+                      "value": null
+                    },
+                    {
+                      "color": "green",
+                      "value": 1
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "incursoes"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Incursões"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "text",
+                      "value": null
+                    },
+                    {
+                      "color": "blue",
+                      "value": 1
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "paradas"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Paradas"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "mode": "basic",
+                  "type": "color-background"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "transparent",
+                      "value": null
+                    },
+                    {
+                      "color": "semi-dark-red",
+                      "value": 1
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 24,
+        "x": 0,
+        "y": 34
+      },
+      "id": 18,
+      "options": {
+        "cellHeight": "md",
+        "footer": {
+          "countRows": false,
+          "enablePagination": false,
+          "fields": [
+            "ganho_gf",
+            "defesas",
+            "incursoes",
+            "paradas"
+          ],
+          "reducer": [
+            "sum"
+          ],
+          "show": true
+        },
+        "showHeader": true
+      },
+      "pluginVersion": "12.4.7",
+      "targets": [
+        {
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "query": "buffers = from(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r[\"_measurement\"] == \"${linha}\" and r[\"_field\"] == \"accumulation_percentage\" and (r[\"buffer_name_generic\"] == \"eci_to_filler\" or r[\"buffer_name_generic\"] == \"filler_to_pasteurizer\"))\n  |> aggregateWindow(every: 1m, fn: mean, createEmpty: false)\n  |> map(fn: (r) => ({r with serie: r.buffer_name_generic}))\n  |> keep(columns: [\"_time\", \"_value\", \"serie\"])\n\nvelocidades = from(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r[\"_measurement\"] == \"${linha}\" and r[\"_field\"] == \"speed_actual_cph\" and (r[\"machine_name_local\"] == \"${maq_enchedora}\" or r[\"machine_name_local\"] == \"${maq_montante}\" or r[\"machine_name_local\"] == \"${maq_jusante}\"))\n  |> aggregateWindow(every: 1m, fn: mean, createEmpty: false)\n  |> map(fn: (r) => ({\n      r with\n      _value: float(v: r._value),\n      serie: if r.machine_name_local == \"${maq_enchedora}\" then \"FILLER_CPH\" else (if r.machine_name_local == \"${maq_montante}\" then \"UPSTREAM_CPH\" else \"DOWNSTREAM_CPH\")\n  }))\n  |> keep(columns: [\"_time\", \"_value\", \"serie\"])\n\nestado_lle = from(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r[\"_measurement\"] == \"${linha}\" and r[\"_field\"] == \"state\" and r[\"machine_name_local\"] == \"${maq_enchedora}\")\n  |> group(columns: [\"_field\", \"machine_name_local\"])\n  |> aggregateWindow(every: 1m, fn: last, createEmpty: false)\n  |> map(fn: (r) => ({r with _value: float(v: r._value), serie: \"FILLER_STATE\"}))\n  |> keep(columns: [\"_time\", \"_value\", \"serie\"])\n\nsegue_mod = from(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r[\"_measurement\"] == \"${linha}\" and r[\"_field\"] == \"modulation_status\" and r[\"machine_name_local\"] == \"${maq_enchedora}\")\n  |> group(columns: [\"_field\", \"machine_name_local\"])\n  |> aggregateWindow(every: 1m, fn: last, createEmpty: false)\n  |> map(fn: (r) => ({r with _value: if r._value then 1.0 else 0.0, serie: \"SEGUE_ON\"}))\n  |> keep(columns: [\"_time\", \"_value\", \"serie\"])\n\nbotao_campo = from(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r[\"_measurement\"] == \"${linha}\" and r[\"_field\"] == \"field_button\" and r[\"machine_name_local\"] == \"${maq_enchedora}\")\n  |> group(columns: [\"_field\", \"machine_name_local\", \"disabled_by_field_button\"])\n  |> aggregateWindow(every: 1m, fn: last, createEmpty: false)\n  |> map(fn: (r) => ({\n      r with\n      _value: if r._value != (r.disabled_by_field_button == \"True\" or r.disabled_by_field_button == \"true\") then 1.0 else 0.0,\n      serie: \"BTN_ON\"\n  }))\n  |> keep(columns: [\"_time\", \"_value\", \"serie\"])\n\nganho_por_defesa_eff = float(v: ${taxa_risco}) * float(v: ${custo_parada_gf})\n\nunion(tables: [buffers, velocidades, estado_lle, segue_mod, botao_campo])\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"serie\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => exists r.eci_to_filler and exists r.filler_to_pasteurizer and exists r.FILLER_CPH and exists r.UPSTREAM_CPH and exists r.DOWNSTREAM_CPH and exists r.FILLER_STATE and exists r.SEGUE_ON and exists r.BTN_ON)\n  |> sort(columns: [\"_time\"])\n  |> window(every: 1d, offset: 3h)\n  |> reduce(\n      identity: {em_b2: false, fal_b2: false, ext_b2: false, em_b3: false, fal_b3: false, ext_b3: false, incursoes: 0, defesas: 0, falhas: 0},\n      fn: (r, accumulator) => {\n        parada_propria = (r.FILLER_STATE == 1.0) or (r.FILLER_STATE == 1024.0)\n        segue_desligado = (r.SEGUE_ON < 1.0) or (r.BTN_ON < 1.0)\n        falhou_b2_now = (r.FILLER_STATE == 8.0) or (r.FILLER_CPH <= float(v: ${vel_corte_cph}) and (not parada_propria))\n        falhou_b3_now = (r.FILLER_STATE == 16.0) or (r.FILLER_CPH <= float(v: ${vel_corte_cph}) and (not parada_propria))\n        ext_jus = (r.DOWNSTREAM_CPH <= 1000.0) or parada_propria or segue_desligado\n        ext_mont = (r.UPSTREAM_CPH <= 1000.0) or ext_jus\n        abre_b2 = (not accumulator.em_b2) and (r.eci_to_filler < float(v: ${b2_abre})) and (not ext_mont)\n        ativo_b2 = abre_b2 or accumulator.em_b2\n        fecha_b2 = accumulator.em_b2 and (r.eci_to_filler > float(v: ${b2_fecha}))\n        fal_b2_at = if abre_b2 then falhou_b2_now else (if accumulator.em_b2 then (accumulator.fal_b2 or falhou_b2_now) else false)\n        ext_b2_at = if abre_b2 then ext_mont else (if accumulator.em_b2 then (accumulator.ext_b2 or ext_mont) else false)\n        abre_b3 = (not accumulator.em_b3) and (r.filler_to_pasteurizer > float(v: ${b3_abre})) and (not ext_jus)\n        ativo_b3 = abre_b3 or accumulator.em_b3\n        fecha_b3 = accumulator.em_b3 and (r.filler_to_pasteurizer < float(v: ${b3_fecha}))\n        fal_b3_at = if abre_b3 then falhou_b3_now else (if accumulator.em_b3 then (accumulator.fal_b3 or falhou_b3_now) else false)\n        ext_b3_at = if abre_b3 then ext_jus else (if accumulator.em_b3 then (accumulator.ext_b3 or ext_jus) else false)\n        val_b2 = fecha_b2 and (not accumulator.ext_b2)\n        val_b3 = fecha_b3 and (not accumulator.ext_b3)\n        return {\n          em_b2: ativo_b2 and (not fecha_b2), fal_b2: if fecha_b2 then false else fal_b2_at, ext_b2: if fecha_b2 then false else ext_b2_at,\n          em_b3: ativo_b3 and (not fecha_b3), fal_b3: if fecha_b3 then false else fal_b3_at, ext_b3: if fecha_b3 then false else ext_b3_at,\n          incursoes: accumulator.incursoes + (if val_b2 then 1 else 0) + (if val_b3 then 1 else 0),\n          defesas: accumulator.defesas + (if val_b2 and (not accumulator.fal_b2) then 1 else 0) + (if val_b3 and (not accumulator.fal_b3) then 1 else 0),\n          falhas: accumulator.falhas + (if val_b2 and accumulator.fal_b2 then 1 else 0) + (if val_b3 and accumulator.fal_b3 then 1 else 0)\n        }\n      }\n  )\n  |> map(fn: (r) => ({\n      _time: r._start,\n      ganho_gf: float(v: r.defesas) * ganho_por_defesa_eff,\n      sobrevivencia_pct: if r.incursoes > 0 then float(v: r.defesas) / float(v: r.incursoes) * 100.0 else 100.0,\n      defesas: r.defesas,\n      incursoes: r.incursoes,\n      paradas: r.falhas\n  }))\n  |> group()\n  |> sort(columns: [\"_time\"], desc: true)",
+          "refId": "A"
+        }
+      ],
+      "title": "Resumo Dia a Dia (Incursões, Defesas, Paradas e Ganho)",
+      "type": "table"
+    }
+  ],
+  "preload": false,
+  "refresh": "",
+  "schemaVersion": 42,
+  "tags": [],
+  "templating": {
+    "list": [
+      {
+        "current": {},
+        "description": "Datasource InfluxDB (Flux) do Segue",
+        "hide": 2,
+        "includeAll": false,
+        "label": "Datasource",
+        "multi": false,
+        "name": "datasource",
+        "options": [],
+        "query": "influxdb",
+        "refresh": 1,
+        "regex": "",
+        "skipUrlSync": false,
+        "type": "datasource"
+      },
+      {
+        "current": {
+          "selected": true,
+          "text": "Segue",
+          "value": "Segue"
+        },
+        "description": "Bucket do InfluxDB onde o Segue grava os dados",
+        "hide": 2,
+        "label": "Bucket",
+        "name": "bucket",
+        "options": [
+          {
+            "selected": true,
+            "text": "Segue",
+            "value": "Segue"
+          }
+        ],
+        "query": "Segue",
+        "skipUrlSync": false,
+        "type": "constant"
+      },
+      {
+        "current": {
+          "selected": true,
+          "text": "514",
+          "value": "514"
+        },
+        "description": "Measurement da linha no bucket Segue",
+        "hide": 2,
+        "label": "Linha",
+        "name": "linha",
+        "options": [
+          {
+            "selected": true,
+            "text": "514",
+            "value": "514"
+          }
+        ],
+        "query": "514",
+        "skipUrlSync": false,
+        "type": "constant"
+      },
+      {
+        "current": {
+          "selected": true,
+          "text": "LLE",
+          "value": "LLE"
+        },
+        "description": "Tag machine_name_local da enchedora",
+        "hide": 2,
+        "label": "Enchedora (local)",
+        "name": "maq_enchedora",
+        "options": [
+          {
+            "selected": true,
+            "text": "LLE",
+            "value": "LLE"
+          }
+        ],
+        "query": "LLE",
+        "skipUrlSync": false,
+        "type": "constant"
+      },
+      {
+        "current": {
+          "selected": true,
+          "text": "DSP",
+          "value": "DSP"
+        },
+        "description": "Tag machine_name_local da máquina a montante",
+        "hide": 2,
+        "label": "Montante (local)",
+        "name": "maq_montante",
+        "options": [
+          {
+            "selected": true,
+            "text": "DSP",
+            "value": "DSP"
+          }
+        ],
+        "query": "DSP",
+        "skipUrlSync": false,
+        "type": "constant"
+      },
+      {
+        "current": {
+          "selected": true,
+          "text": "PZ",
+          "value": "PZ"
+        },
+        "description": "Tag machine_name_local da máquina a jusante (pasteurizador)",
+        "hide": 2,
+        "label": "Jusante (local)",
+        "name": "maq_jusante",
+        "options": [
+          {
+            "selected": true,
+            "text": "PZ",
+            "value": "PZ"
+          }
+        ],
+        "query": "PZ",
+        "skipUrlSync": false,
+        "type": "constant"
+      },
+      {
+        "current": {
+          "selected": true,
+          "text": "0.0698",
+          "value": "0.0698"
+        },
+        "description": "Probabilidade histórica de falha por incursão (< 10 min)",
+        "hide": 2,
+        "label": "Taxa de Risco",
+        "name": "taxa_risco",
+        "options": [
+          {
+            "selected": true,
+            "text": "0.0698",
+            "value": "0.0698"
+          }
+        ],
+        "query": "0.0698",
+        "skipUrlSync": false,
+        "type": "constant"
+      },
+      {
+        "current": {
+          "selected": true,
+          "text": "724.4",
+          "value": "724.4"
+        },
+        "description": "Garrafas perdidas por parada evitável (< 10 min)",
+        "hide": 2,
+        "label": "Custo Médio Parada (gf)",
+        "name": "custo_parada_gf",
+        "options": [
+          {
+            "selected": true,
+            "text": "724.4",
+            "value": "724.4"
+          }
+        ],
+        "query": "724.4",
+        "skipUrlSync": false,
+        "type": "constant"
+      },
+      {
+        "current": {
+          "selected": true,
+          "text": "52000.0",
+          "value": "52000.0"
+        },
+        "description": "Velocidade nominal da enchedora (CPH)",
+        "hide": 2,
+        "label": "Velocidade Nominal (CPH)",
+        "name": "vel_nominal_cph",
+        "options": [
+          {
+            "selected": true,
+            "text": "52000.0",
+            "value": "52000.0"
+          }
+        ],
+        "query": "52000.0",
+        "skipUrlSync": false,
+        "type": "constant"
+      },
+      {
+        "current": {
+          "selected": true,
+          "text": "10400.0",
+          "value": "10400.0"
+        },
+        "description": "20% da velocidade nominal da enchedora",
+        "hide": 2,
+        "label": "Velocidade Corte Parada (CPH)",
+        "name": "vel_corte_cph",
+        "options": [
+          {
+            "selected": true,
+            "text": "10400.0",
+            "value": "10400.0"
+          }
+        ],
+        "query": "10400.0",
+        "skipUrlSync": false,
+        "type": "constant"
+      },
+      {
+        "current": {
+          "selected": true,
+          "text": "26.8",
+          "value": "26.8"
+        },
+        "description": "Gatilho de entrada na zona crítica de falta",
+        "hide": 2,
+        "label": "B2 Abre (%)",
+        "name": "b2_abre",
+        "options": [
+          {
+            "selected": true,
+            "text": "26.8",
+            "value": "26.8"
+          }
+        ],
+        "query": "26.8",
+        "skipUrlSync": false,
+        "type": "constant"
+      },
+      {
+        "current": {
+          "selected": true,
+          "text": "31.8",
+          "value": "31.8"
+        },
+        "description": "Gatilho de liberação da zona crítica de falta",
+        "hide": 2,
+        "label": "B2 Fecha (%)",
+        "name": "b2_fecha",
+        "options": [
+          {
+            "selected": true,
+            "text": "31.8",
+            "value": "31.8"
+          }
+        ],
+        "query": "31.8",
+        "skipUrlSync": false,
+        "type": "constant"
+      },
+      {
+        "current": {
+          "selected": true,
+          "text": "88.0",
+          "value": "88.0"
+        },
+        "description": "Gatilho de entrada na zona crítica de acúmulo",
+        "hide": 2,
+        "label": "B3 Abre (%)",
+        "name": "b3_abre",
+        "options": [
+          {
+            "selected": true,
+            "text": "88.0",
+            "value": "88.0"
+          }
+        ],
+        "query": "88.0",
+        "skipUrlSync": false,
+        "type": "constant"
+      },
+      {
+        "current": {
+          "selected": true,
+          "text": "83.0",
+          "value": "83.0"
+        },
+        "description": "Gatilho de liberação da zona crítica de acúmulo",
+        "hide": 2,
+        "label": "B3 Fecha (%)",
+        "name": "b3_fecha",
+        "options": [
+          {
+            "selected": true,
+            "text": "83.0",
+            "value": "83.0"
+          }
+        ],
+        "query": "83.0",
+        "skipUrlSync": false,
+        "type": "constant"
+      }
+    ]
+  },
+  "time": {
+    "from": "now-7d",
+    "to": "now"
+  },
+  "timepicker": {},
+  "timezone": "browser",
+  "title": "Segue v1",
+  "uid": "segue-v1-l514",
+  "version": 21,
+  "weekStart": ""
+}

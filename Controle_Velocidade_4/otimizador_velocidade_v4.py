@@ -21,11 +21,22 @@ import shutil
 import argparse
 import unicodedata
 import re
+import multiprocessing as mp
 import datetime as dt
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 import matplotlib.dates as mdates
+
+from simulador_v5 import (
+    escalar_alpha_ewma,
+    filtrar_buffer_causal_v5,
+    calcular_trend_vout_causal_v5,
+    estimar_capacidades_buffers_v5,
+    simular_malha_fechada_v5,
+    calcular_corte_parada_hist,
+    calibrar_metricas_medidor_csv,
+)
 
 def normalizar_nome_tabela(unidade: str, linha: str, sufixo: str = "") -> str:
     """Padroniza o nome da tabela (measurement) no InfluxDB/Grafana como <unidade>_<linha><sufixo>."""
@@ -166,7 +177,11 @@ PCT_RAMPA_DESCIDA = 0.042      # Legado
 FATOR_SOBREMARCHA = 1.050011
 VELOCIDADE_SPRINT_CPH = 94501.0
 ALPHA_FILTRO_BUFFER = 0.65
+ALPHA_EWMA_CAMPO_10S = 0.25
 JANELA_MEDIANA = 3
+USAR_FILTRO_CAUSAL_V5 = True
+USAR_MALHA_FECHADA_V5 = True
+NUCLEOS_OTIMIZADOR = min(4, max(1, (os.cpu_count() or 1) // 2))
 FILTRO_MINUTOS_PARADA_LONGA = 10
 BANDA_MORTA_CPH = 300.0
 
@@ -231,7 +246,11 @@ if os.path.exists(ARQUIVO_CONFIG):
             PCT_RAMPA_SUBIDA = float(cfg.get("Pct_Rampa_Subida_Passo", PCT_RAMPA_SUBIDA))
             PCT_RAMPA_DESCIDA = float(cfg.get("Pct_Rampa_Descida_Passo", PCT_RAMPA_DESCIDA))
             ALPHA_FILTRO_BUFFER = float(cfg.get("Alpha_Filtro_Buffer", ALPHA_FILTRO_BUFFER))
+            ALPHA_EWMA_CAMPO_10S = float(cfg.get("Alpha_EWMA_Campo_10s", ALPHA_EWMA_CAMPO_10S))
             JANELA_MEDIANA = int(cfg.get("Janela_Mediana_Buffer", JANELA_MEDIANA))
+            USAR_FILTRO_CAUSAL_V5 = bool(cfg.get("Usar_Filtro_Causal_V5", USAR_FILTRO_CAUSAL_V5))
+            USAR_MALHA_FECHADA_V5 = bool(cfg.get("Usar_Malha_Fechada_V5", USAR_MALHA_FECHADA_V5))
+            NUCLEOS_OTIMIZADOR = min(4, max(1, int(cfg.get("Nucleos_Otimizador", NUCLEOS_OTIMIZADOR))))
             FILTRO_MINUTOS_PARADA_LONGA = int(cfg.get("Filtro_Minutos_Parada_Longa", FILTRO_MINUTOS_PARADA_LONGA))
             
             val_manut = cfg.get("Limiar_Velocidade_Manutencao", None)
@@ -248,6 +267,20 @@ if os.path.exists(ARQUIVO_CONFIG):
                 BANDA_MORTA_CPH = float(cfg.get("Banda_Morta_CPH", cfg.get("banda_morta_cph", BANDA_MORTA_CPH)))
     except Exception as e:
         print(f"⚠️ Aviso ao carregar '{ARQUIVO_CONFIG}': {e}. Usando padrões.")
+
+if not os.path.exists(ARQUIVO_CSV):
+    print(f"❌ Arquivo '{ARQUIVO_CSV}' não encontrado!")
+    sys.exit(1)
+
+df = pd.read_csv(ARQUIVO_CSV)
+df["Timestamp"] = pd.to_datetime(df["Timestamp"])
+df.sort_values("Timestamp", inplace=True)
+df.ffill(inplace=True)
+df.fillna(0.0, inplace=True)
+
+time_step = int((df["Timestamp"].iloc[1] - df["Timestamp"].iloc[0]).total_seconds()) if len(df) > 1 else 10
+if time_step <= 0:
+    time_step = 30
 
 # Base de cálculo física das rampas: Velocidade Máxima Nominal (VELOCIDADE_NOMINAL_ECH).
 # Diretriz de processo e automação: NUNCA se utiliza a velocidade de sobremarcha/sprint como base da rampa.
@@ -269,15 +302,11 @@ else:
     TAXA_DESCIDA_CPH_S = MAX_RAMPA_DESCIDA / 30.0
     TEMPO_RAMPA_DESCIDA_S = round(VELOCIDADE_NOMINAL_ECH / max(0.1, TAXA_DESCIDA_CPH_S), 1)
 
-if not os.path.exists(ARQUIVO_CSV):
-    print(f"❌ Arquivo '{ARQUIVO_CSV}' não encontrado!")
-    sys.exit(1)
+MAX_RAMPA_SUBIDA_PASSO = TAXA_SUBIDA_CPH_S * float(time_step)
+MAX_RAMPA_DESCIDA_PASSO = TAXA_DESCIDA_CPH_S * float(time_step)
 
-df = pd.read_csv(ARQUIVO_CSV)
-df["Timestamp"] = pd.to_datetime(df["Timestamp"])
-df.sort_values("Timestamp", inplace=True)
-df.ffill(inplace=True)
-df.fillna(0.0, inplace=True)
+if USAR_FILTRO_CAUSAL_V5:
+    ALPHA_FILTRO_BUFFER = escalar_alpha_ewma(ALPHA_EWMA_CAMPO_10S, 10.0, time_step)
 
 # Função para resolver e somar colunas de máquinas em paralelo
 def extrair_coluna_ou_soma(df, col_str, opcional=False):
@@ -319,7 +348,14 @@ else:
 
 b2_raw = extrair_buffer(COL_B2_UIP_ECH, 50.0)
 b3_raw = extrair_buffer(COL_B3_ECH_PZ, 50.0)
-b4_raw = extrair_buffer(COL_B4_PZ_EPC, 50.0)
+
+TEM_B4 = bool(COL_B4_PZ_EPC and COL_B4_PZ_EPC in df.columns)
+if TEM_B4:
+    print(f"✓ Buffer B4 localizado: '{COL_B4_PZ_EPC}' (Feedforward pós-saída ativo)")
+    b4_raw = extrair_buffer(COL_B4_PZ_EPC, 50.0)
+else:
+    print("ℹ️ Linha sem Buffer B4 (pós-saída). Desativando B4 da Lógica Fuzzy e da Otimização.")
+    b4_raw = np.full(len(df), 0.0)
 
 # =====================================================================
 # 2. PIPELINE DE DADOS 100% SOFTWARE (FILTRAGEM DE SENSORES DESORDENADOS)
@@ -342,22 +378,37 @@ def filtrar_buffer_data_driven(b_arr, janela_med=3, alpha_ewma=0.65):
     
     return np.clip(b_filtrado, 0.0, 100.0)
 
-print("🔍 Aplicando pipeline de dados nos buffers (Mediana + EWMA)...")
-b1_hist = filtrar_buffer_data_driven(b1_raw, JANELA_MEDIANA, ALPHA_FILTRO_BUFFER)
-b2_hist = filtrar_buffer_data_driven(b2_raw, JANELA_MEDIANA, ALPHA_FILTRO_BUFFER)
-b3_hist = filtrar_buffer_data_driven(b3_raw, JANELA_MEDIANA, ALPHA_FILTRO_BUFFER)
-b4_hist = filtrar_buffer_data_driven(b4_raw, JANELA_MEDIANA, ALPHA_FILTRO_BUFFER)
+if USAR_FILTRO_CAUSAL_V5:
+    print(f"🔍 Pipeline Causal V5 (EWMA alpha={ALPHA_FILTRO_BUFFER:.3f} @ {time_step}s + Fast-Path B2/B3, sem mediana futura)...")
+    b1_hist = np.array(filtrar_buffer_causal_v5(b1_raw, v_in_real_hist, VELOCIDADE_NOMINAL_ECH, ALPHA_FILTRO_BUFFER, modo="none"), dtype=float)
+    b2_hist = np.array(filtrar_buffer_causal_v5(b2_raw, v_in_real_hist, VELOCIDADE_NOMINAL_ECH, ALPHA_FILTRO_BUFFER, modo="b2"), dtype=float)
+    b3_hist = np.array(filtrar_buffer_causal_v5(b3_raw, v_out_real_hist, VELOCIDADE_NOMINAL_ECH, ALPHA_FILTRO_BUFFER, modo="b3"), dtype=float)
+    b4_hist = np.array(filtrar_buffer_causal_v5(b4_raw, v_out_real_hist, VELOCIDADE_NOMINAL_ECH, ALPHA_FILTRO_BUFFER, modo="none"), dtype=float)
+    trend_vout_hist = np.array(calcular_trend_vout_causal_v5(v_out_real_hist, time_step, alpha_trend=0.5), dtype=float)
+else:
+    print("🔍 Aplicando pipeline legado nos buffers (Mediana + EWMA)...")
+    b1_hist = filtrar_buffer_data_driven(b1_raw, JANELA_MEDIANA, ALPHA_FILTRO_BUFFER)
+    b2_hist = filtrar_buffer_data_driven(b2_raw, JANELA_MEDIANA, ALPHA_FILTRO_BUFFER)
+    b3_hist = filtrar_buffer_data_driven(b3_raw, JANELA_MEDIANA, ALPHA_FILTRO_BUFFER)
+    b4_hist = filtrar_buffer_data_driven(b4_raw, JANELA_MEDIANA, ALPHA_FILTRO_BUFFER)
 
-time_step = int((df["Timestamp"].iloc[1] - df["Timestamp"].iloc[0]).total_seconds())
-if time_step <= 0: time_step = 30
+    # Tendência de velocidade da máquina a jusante (Pasteurizador / Saída)
+    diff_vout = np.zeros(len(df))
+    diff_vout[1:] = (v_out_real_hist[1:] - v_out_real_hist[:-1]) / float(time_step)
+    trend_vout_hist = np.empty(len(df))
+    trend_vout_hist[0] = diff_vout[0]
+    for i in range(1, len(df)):
+        trend_vout_hist[i] = 0.5 * diff_vout[i] + 0.5 * trend_vout_hist[i - 1]
 
-# Tendência de velocidade da máquina a jusante (Pasteurizador / Saída)
-diff_vout = np.zeros(len(df))
-diff_vout[1:] = (v_out_real_hist[1:] - v_out_real_hist[:-1]) / float(time_step)
-trend_vout_hist = np.empty(len(df))
-trend_vout_hist[0] = diff_vout[0]
-for i in range(1, len(df)):
-    trend_vout_hist[i] = 0.5 * diff_vout[i] + 0.5 * trend_vout_hist[i - 1]
+C_B2_GARRAFAS, C_B3_GARRAFAS, INFO_CAPACIDADES = estimar_capacidades_buffers_v5(
+    b2_raw, b3_raw, v_in_real_hist, v_ech_real_hist, v_out_real_hist, time_step, VELOCIDADE_NOMINAL_ECH
+)
+if USAR_MALHA_FECHADA_V5:
+    print(
+        f"✓ Balanço de Massa Dinâmico V5 (Malha Fechada): "
+        f"C_B2={C_B2_GARRAFAS:,.0f} gf (amostras={INFO_CAPACIDADES['amostras_b2']}) | "
+        f"C_B3={C_B3_GARRAFAS:,.0f} gf (amostras={INFO_CAPACIDADES['amostras_b3']})"
+    )
 
 # Identificar paradas externas longas inegociáveis ou paradas informadas por status
 COL_STATUS_MAQUINA = cfg.get("Col_Status_Maquina", "") if 'cfg' in locals() else ""
@@ -472,16 +523,18 @@ def calcular_fronteiras_e_limites_dinamicos(
     b3_lo = float(max(68.0, b3_teto_seguro - 10.0))
 
     # 4. Fronteira B4 (se ativo)
-    if col_b4 and col_b4 in df.columns:
+    tem_b1_arg = bool(col_b1 and col_b1 in df.columns)
+    tem_b4_arg = bool(col_b4 and col_b4 in df.columns)
+    if tem_b4_arg:
         b4_lo = 75.0
         b4_hi = 95.0
         antecip_b4_lo = 0.0
         antecip_b4_hi = 15.0
     else:
-        b4_lo = 80.0
-        b4_hi = 90.0
-        antecip_b4_lo = 5.0
-        antecip_b4_hi = 20.0
+        b4_lo = None
+        b4_hi = None
+        antecip_b4_lo = None
+        antecip_b4_hi = None
 
     # 5. Fronteira B1 (se ativo)
     b1_lo = 15.0
@@ -504,75 +557,56 @@ def calcular_fronteiras_e_limites_dinamicos(
         "b3_teto_seguro": round(b3_teto_seguro, 2),
         "b2_faixa": (round(b2_lo, 2), round(b2_hi, 2)),
         "b3_faixa": (round(b3_lo, 2), round(b3_hi, 2)),
-        "b4_faixa": (round(b4_lo, 2), round(b4_hi, 2)),
+        "b4_faixa": (round(b4_lo, 2), round(b4_hi, 2)) if tem_b4_arg else None,
         "min_mod_faixa": (round(min_mod_lo, 1), round(min_mod_hi, 1))
     }
 
-    if col_b1 and col_b1 in df.columns:
-        limites = [
-            (b1_lo, b1_hi),
-            (b2_lo, b2_hi),
-            (b3_lo, b3_hi),
-            (b4_lo, b4_hi),
-            (10.0, 25.0),  # rampa_b2
-            (8.0, 20.0),   # rampa_b3
-            (antecip_b1_lo, antecip_b1_hi),
-            (antecip_b4_lo, antecip_b4_hi),
-            (0.10, 0.60),  # peso_retomada
-            (min_mod_lo, min_mod_hi),
-            (6.0, 25.0),   # margem_sprint_b2_liga (acima de b2_lim)
-            (2.0, 12.0),   # margem_sprint_b2_desliga (acima de b2_lim)
-        ]
-        x0 = [
-            (b1_lo + b1_hi) / 2.0,
-            (b2_lo + b2_hi) / 2.0,
-            (b3_lo + b3_hi) / 2.0,
-            (b4_lo + b4_hi) / 2.0,
-            18.0, 15.0, 10.0, 5.0, 0.35,
-            (min_mod_lo + min_mod_hi) / 2.0,
-            12.0, 4.0,
-        ]
-    else:
-        limites = [
-            (b2_lo, b2_hi),
-            (b3_lo, b3_hi),
-            (b4_lo, b4_hi),
-            (10.0, 25.0),  # rampa_b2
-            (8.0, 20.0),   # rampa_b3
-            (antecip_b4_lo, antecip_b4_hi),
-            (0.10, 0.60),  # peso_retomada
-            (min_mod_lo, min_mod_hi),
-            (6.0, 25.0),   # margem_sprint_b2_liga (acima de b2_lim)
-            (2.0, 12.0),   # margem_sprint_b2_desliga (acima de b2_lim)
-        ]
-        x0 = [
-            (b2_lo + b2_hi) / 2.0,
-            (b3_lo + b3_hi) / 2.0,
-            (b4_lo + b4_hi) / 2.0,
-            18.0, 15.0, 5.0, 0.35,
-            (min_mod_lo + min_mod_hi) / 2.0,
-            12.0, 4.0,
-        ]
+    param_specs = []
+    if tem_b1_arg:
+        param_specs.append(("b1_lim", (b1_lo, b1_hi), (b1_lo + b1_hi) / 2.0))
+    param_specs.append(("b2_lim", (b2_lo, b2_hi), (b2_lo + b2_hi) / 2.0))
+    param_specs.append(("b3_lim", (b3_lo, b3_hi), (b3_lo + b3_hi) / 2.0))
+    if tem_b4_arg:
+        param_specs.append(("b4_lim", (b4_lo, b4_hi), (b4_lo + b4_hi) / 2.0))
+    param_specs.append(("rampa_b2", (10.0, 25.0), 18.0))
+    param_specs.append(("rampa_b3", (8.0, 20.0), 15.0))
+    if tem_b1_arg:
+        param_specs.append(("antecip_b1", (antecip_b1_lo, antecip_b1_hi), 10.0))
+    if tem_b4_arg:
+        param_specs.append(("antecip_b4", (antecip_b4_lo, antecip_b4_hi), 5.0))
+    param_specs.extend([
+        ("peso_retomada", (0.10, 0.60), 0.35),
+        ("min_mod_pct", (min_mod_lo, min_mod_hi), (min_mod_lo + min_mod_hi) / 2.0),
+        ("margem_sprint_liga", (6.0, 25.0), 12.0),
+        ("margem_sprint_desliga", (2.0, 12.0), 4.0),
+    ])
 
-    return info, limites, np.array(x0, dtype=float), b3_teto_seguro, limite_acum_b3, limite_falta_b2
+    param_names = [p[0] for p in param_specs]
+    limites = [p[1] for p in param_specs]
+    x0 = [p[2] for p in param_specs]
 
-INFO_FRONTEIRAS, LIMITES_CMA, X0_CMA, B3_TETO_SEGURO, LIMITE_ACUMULO_CLP, LIMITE_FALTA_CLP = calcular_fronteiras_e_limites_dinamicos(
+    return info, limites, np.array(x0, dtype=float), param_names, b3_teto_seguro, limite_acum_b3, limite_falta_b2
+
+INFO_FRONTEIRAS, LIMITES_CMA, X0_CMA, PARAM_NAMES, B3_TETO_SEGURO, LIMITE_ACUMULO_CLP, LIMITE_FALTA_CLP = calcular_fronteiras_e_limites_dinamicos(
     df=df,
     cfg=cfg if 'cfg' in locals() else {},
     col_v_ech=COL_V_ECH,
     col_b2=COL_B2_UIP_ECH,
     col_b3=COL_B3_ECH_PZ,
     col_b1=COL_B1_DPL_UIP if TEM_B1 else None,
-    col_b4=COL_B4_PZ_EPC,
+    col_b4=COL_B4_PZ_EPC if TEM_B4 else None,
     col_v_saida=COL_V_SAIDA
 )
 
 print(f"✓ Fronteiras Físicas do CLP: Falta B2 = {LIMITE_FALTA_CLP:.1f}% | Acúmulo B3 = {LIMITE_ACUMULO_CLP:.1f}%")
 print(f"✓ Cinemática de Frenagem: Rampa = {INFO_FRONTEIRAS['dt_frenagem_s']}s (ΔB3 = {INFO_FRONTEIRAS['delta_b3_frenagem']}%) -> Teto Seguro B3 = {B3_TETO_SEGURO:.1f}%")
-print(f"✓ Limites Dinâmicos do CMA-ES:")
+print(f"✓ Limites Dinâmicos do CMA-ES ({len(PARAM_NAMES)} parâmetros):")
 print(f"   ↳ B2 Limiar: {INFO_FRONTEIRAS['b2_faixa'][0]:.1f}% a {INFO_FRONTEIRAS['b2_faixa'][1]:.1f}%")
 print(f"   ↳ B3 Limiar: {INFO_FRONTEIRAS['b3_faixa'][0]:.1f}% a {INFO_FRONTEIRAS['b3_faixa'][1]:.1f}%")
-print(f"   ↳ B4 Limiar: {INFO_FRONTEIRAS['b4_faixa'][0]:.1f}% a {INFO_FRONTEIRAS['b4_faixa'][1]:.1f}%")
+if INFO_FRONTEIRAS['b4_faixa'] is not None:
+    print(f"   ↳ B4 Limiar: {INFO_FRONTEIRAS['b4_faixa'][0]:.1f}% a {INFO_FRONTEIRAS['b4_faixa'][1]:.1f}%")
+else:
+    print("   ↳ B4 Limiar: [Desativado / Sem B4]")
 print(f"   ↳ Piso Modulação: {INFO_FRONTEIRAS['min_mod_faixa'][0]:.1f}% a {INFO_FRONTEIRAS['min_mod_faixa'][1]:.1f}%")
 
 # =====================================================================
@@ -590,180 +624,224 @@ def vec_trapezoidal(x_arr, a, b, c, d):
     else: res[m3] = 1.0
     return res
 
-def simular_controle_v4(x_params, override_vel_nominal=None):
-    if TEM_B1:
-        # Modo Com B1 (9 parâmetros fixos ou 10 com busca de min_mod)
-        b1_lim = np.clip(x_params[0], LIMITES_CMA[0][0], LIMITES_CMA[0][1])
-        b2_lim = np.clip(x_params[1], LIMITES_CMA[1][0], LIMITES_CMA[1][1])
-        b3_lim = np.clip(x_params[2], LIMITES_CMA[2][0], LIMITES_CMA[2][1])
-        b4_lim = np.clip(x_params[3], LIMITES_CMA[3][0], LIMITES_CMA[3][1])
-        rampa_b2 = np.clip(x_params[4], LIMITES_CMA[4][0], LIMITES_CMA[4][1])
-        rampa_b3 = np.clip(x_params[5], LIMITES_CMA[5][0], LIMITES_CMA[5][1])
-        antecip_b1 = np.clip(x_params[6], LIMITES_CMA[6][0], LIMITES_CMA[6][1])
-        antecip_b4 = np.clip(x_params[7], LIMITES_CMA[7][0], LIMITES_CMA[7][1])
-        peso_retomada = np.clip(x_params[8], LIMITES_CMA[8][0], LIMITES_CMA[8][1])
-        if OTIMIZAR_MIN_MODULACAO:
-            min_mod = float(np.clip(x_params[9] / 100.0, LIMITES_CMA[9][0] / 100.0, LIMITES_CMA[9][1] / 100.0))
-        else:
-            min_mod = MIN_MODULACAO
-        margem_sprint_liga = float(np.clip(x_params[10], LIMITES_CMA[10][0], LIMITES_CMA[10][1]))
-        margem_sprint_desliga = float(np.clip(x_params[11], LIMITES_CMA[11][0], LIMITES_CMA[11][1]))
-        fator_sprint = float(FATOR_SOBREMARCHA)
-    else:
-        # Modo Sem B1 (9 parâmetros com histerese de Sprint ou 10 com busca de min_mod)
-        b1_lim = 0.0
-        antecip_b1 = 0.0
-        b2_lim = np.clip(x_params[0], LIMITES_CMA[0][0], LIMITES_CMA[0][1])
-        b3_lim = np.clip(x_params[1], LIMITES_CMA[1][0], LIMITES_CMA[1][1])
-        b4_lim = np.clip(x_params[2], LIMITES_CMA[2][0], LIMITES_CMA[2][1])
-        rampa_b2 = np.clip(x_params[3], LIMITES_CMA[3][0], LIMITES_CMA[3][1])
-        rampa_b3 = np.clip(x_params[4], LIMITES_CMA[4][0], LIMITES_CMA[4][1])
-        antecip_b4 = np.clip(x_params[5], LIMITES_CMA[5][0], LIMITES_CMA[5][1])
-        peso_retomada = np.clip(x_params[6], LIMITES_CMA[6][0], LIMITES_CMA[6][1])
-        if OTIMIZAR_MIN_MODULACAO:
-            min_mod = float(np.clip(x_params[7] / 100.0, LIMITES_CMA[7][0] / 100.0, LIMITES_CMA[7][1] / 100.0))
-        else:
-            min_mod = MIN_MODULACAO
-        margem_sprint_liga = float(np.clip(x_params[8], LIMITES_CMA[8][0], LIMITES_CMA[8][1]))
-        margem_sprint_desliga = float(np.clip(x_params[9], LIMITES_CMA[9][0], LIMITES_CMA[9][1]))
-        fator_sprint = float(FATOR_SOBREMARCHA)
+def decodificar_parametros_cma(x_params):
+    """Decodifica e limita o vetor x_params conforme PARAM_NAMES e LIMITES_CMA."""
+    valores = {}
+    for idx, nome in enumerate(PARAM_NAMES):
+        lo, hi = LIMITES_CMA[idx]
+        valores[nome] = float(np.clip(x_params[idx], lo, hi))
+    min_mod_val = (valores["min_mod_pct"] / 100.0) if OTIMIZAR_MIN_MODULACAO else float(MIN_MODULACAO)
+    margem_desliga = valores["margem_sprint_desliga"]
+    margem_liga = valores["margem_sprint_liga"]
+    return {
+        "b1_lim": valores.get("b1_lim"),
+        "b2_lim": valores["b2_lim"],
+        "b3_lim": valores["b3_lim"],
+        "b4_lim": valores.get("b4_lim"),
+        "rampa_b2": valores["rampa_b2"],
+        "rampa_b3": valores["rampa_b3"],
+        "antecip_b1": valores.get("antecip_b1"),
+        "antecip_b4": valores.get("antecip_b4"),
+        "peso_retomada": valores["peso_retomada"],
+        "min_mod": float(min_mod_val),
+        "margem_sprint_liga": float(margem_liga),
+        "margem_sprint_desliga": float(margem_desliga),
+        "fator_sprint": float(FATOR_SOBREMARCHA),
+    }
+
+def simular_controle_v4(x_params, override_vel_nominal=None, retornar_buffers=False):
+    p = decodificar_parametros_cma(x_params)
+    b1_lim = p["b1_lim"] if p["b1_lim"] is not None else 0.0
+    antecip_b1 = p["antecip_b1"] if p["antecip_b1"] is not None else 0.0
+    b2_lim = p["b2_lim"]
+    b3_lim = p["b3_lim"]
+    b4_lim = p["b4_lim"] if p["b4_lim"] is not None else 0.0
+    antecip_b4 = p["antecip_b4"] if p["antecip_b4"] is not None else 0.0
+    rampa_b2 = p["rampa_b2"]
+    rampa_b3 = p["rampa_b3"]
+    peso_retomada = p["peso_retomada"]
+    min_mod = p["min_mod"]
+    margem_sprint_liga = p["margem_sprint_liga"]
+    margem_sprint_desliga = p["margem_sprint_desliga"]
+    fator_sprint = p["fator_sprint"]
 
     vel_nominal = override_vel_nominal if override_vel_nominal is not None else VELOCIDADE_NOMINAL_ECH
     v_nominal = vel_nominal * MAX_MODULACAO
     v_sprint  = vel_nominal * fator_sprint
     v_reduz   = vel_nominal * min_mod
+    v_reduz_profundo = vel_nominal * MIN_MOD_PROFUNDA
 
-    # 1. Pertinências dos Buffers Filtrados
-    b2_baixo  = vec_trapezoidal(b2_hist, -1, 0, b2_lim - rampa_b2, b2_lim)
-    b2_normal = vec_trapezoidal(b2_hist, b2_lim - rampa_b2, b2_lim, 100, 101)
-    b3_normal = vec_trapezoidal(b3_hist, -1, 0, b3_lim, b3_lim + rampa_b3)
-    b3_alto   = vec_trapezoidal(b3_hist, b3_lim, b3_lim + rampa_b3, 100, 101)
-
-    # 2. Feedforward Extremo
     if TEM_B1:
-        # Se tem B1, acopla com déficit de alimentação a montante (simétrico a B4)
         deficit_alimentacao_entrada = np.where(v_in_real_hist < vel_nominal, np.clip((vel_nominal - v_in_real_hist) / (0.25 * vel_nominal), 0.0, 1.0), 0.0)
         b1_alerta_puro = vec_trapezoidal(b1_hist, -1, 0, b1_lim, b1_lim + antecip_b1)
         w_ff_b1 = np.where(b2_hist > b2_lim, b1_alerta_puro * deficit_alimentacao_entrada, b1_alerta_puro)
     else:
         w_ff_b1 = np.zeros_like(b2_hist)
 
-    b4_alerta = vec_trapezoidal(b4_hist, b4_lim - antecip_b4, b4_lim, 100, 101)
-
-    # 3. Balanço de Massa e Tendência de Aceleração da Máquina da Frente
-    deficit_escoamento_saida = np.where(v_out_real_hist < vel_nominal, np.clip((vel_nominal - v_out_real_hist) / (0.25 * vel_nominal), 0.0, 1.0), 0.0)
-    mu_acelerando_jusante = np.clip((trend_vout_hist - 20.0) / 100.0, 0.0, 1.0)
-    
-    urgencia_b3 = np.maximum(deficit_escoamento_saida, np.clip((b3_hist - 75.0) / 10.0, 0.0, 1.0))
-    w_saida_cheia = np.where(
-        b3_hist >= B3_TETO_SEGURO,
-        b3_alto,
-        b3_alto * urgencia_b3 * (1.0 - peso_retomada * mu_acelerando_jusante)
-    )
-    w_retomada_sinc = np.where(
-        b3_hist >= B3_TETO_SEGURO,
-        0.0,
-        b3_alto * (peso_retomada * mu_acelerando_jusante)
-    )
-
-    # Feedforward B4 acoplado ao escoamento do Pasteurizador
-    w_ff_b4 = np.where(b3_hist < 75.0, b4_alerta * deficit_escoamento_saida, b4_alerta)
-
-    # 4. Condição de Sprint / Sobrevelocidade com Histerese Dinâmica otimizada pelo CMA-ES (sem piso fixo hardcoded)
-    b2_sprint_off = float(min(56.0, max(b2_lim + 2.0, b2_lim + margem_sprint_desliga)))
-    b2_sprint_on = float(min(60.0, max(b2_sprint_off + 4.0, b2_lim + margem_sprint_liga)))
-    b3_sprint_on = float(max(50.0, b3_lim - 8.0))
-    b3_sprint_off = float(np.clip(b3_lim - 1.0, 48.0, B3_TETO_SEGURO))
-    limiar_folga_b3 = float(min(50.0, max(35.0, 0.55 * b3_lim)))
-
-    b3_folgado_arr = (b3_hist <= limiar_folga_b3)
-    saida_apta_arr = b3_folgado_arr | (v_out_real_hist >= 0.85 * vel_nominal)
-    trava_sprint_ok = (v_ech_real_hist >= 0.995 * vel_nominal)
-    cond_entrada_arr = (b2_hist >= b2_sprint_on) & (b3_hist <= b3_sprint_on) & saida_apta_arr & trava_sprint_ok
-    cond_corte_arr = (b2_hist <= b2_lim) | (b3_hist >= b3_lim) | ((~b3_folgado_arr) & (v_out_real_hist < 0.70 * vel_nominal)) | (v_ech_real_hist < 0.95 * vel_nominal)
-    cond_saida_arr = (b2_hist < b2_sprint_off) | (b3_hist > b3_sprint_off) | (~saida_apta_arr) | (~trava_sprint_ok)
-
-    w_sprint = np.zeros_like(b2_hist, dtype=float)
-    sprint_at = False
-    for i in range(len(b2_hist)):
-        if not sprint_at:
-            if cond_entrada_arr[i]:
-                sprint_at = True
-        else:
-            if cond_corte_arr[i] or cond_saida_arr[i]:
-                sprint_at = False
-        if sprint_at:
-            w_sprint[i] = 1.0
-
-    # ESTÁGIO 2: MODULAÇÃO PROFUNDA (Gargalo Severo de Jusante)
-    if HABILITAR_MODULACAO_PROFUNDA:
-        limiar_b3_profundo = np.maximum(75.0, b3_lim)
-        mu_b3_critico = vec_trapezoidal(b3_hist, limiar_b3_profundo, np.minimum(95.0, limiar_b3_profundo + 10.0), 100.0, 101.0)
-        mu_saida_lenta = np.where(v_out_real_hist < 0.70 * vel_nominal, np.clip((0.70 * vel_nominal - v_out_real_hist) / (0.20 * vel_nominal), 0.0, 1.0), 0.0)
-        urgencia_profunda = np.where(b3_hist >= 85.0, np.maximum(mu_saida_lenta, np.clip((b3_hist - 85.0) / 10.0, 0.0, 1.0)), mu_saida_lenta)
-        w_mod_profunda = mu_b3_critico * urgencia_profunda * (1.0 - peso_retomada * mu_acelerando_jusante)
+    if TEM_B4:
+        b4_alerta = vec_trapezoidal(b4_hist, b4_lim - antecip_b4, b4_lim, 100, 101)
     else:
-        w_mod_profunda = np.zeros_like(b3_hist)
+        b4_alerta = np.zeros_like(b2_hist)
 
-    w_saida_leve = np.maximum(0.0, w_saida_cheia - w_mod_profunda)
-    v_reduz_profundo = vel_nominal * MIN_MOD_PROFUNDA
+    mu_acelerando_jusante = np.clip((trend_vout_hist - 20.0) / 100.0, 0.0, 1.0)
 
-    w_entrada_vazia = b2_baixo
-    w_normal = np.minimum(b2_normal, b3_normal) * (1.0 - w_sprint)
+    if USAR_MALHA_FECHADA_V5:
+        v_otim_l, v_bruta_l, b2_sim_l, b3_sim_l = simular_malha_fechada_v5(
+            b2_raw=b2_raw,
+            b3_raw=b3_raw,
+            v_ech_real=v_ech_real_hist,
+            v_in_real=v_in_real_hist,
+            v_out_real=v_out_real_hist,
+            w_ff_b1=w_ff_b1,
+            b4_alerta=b4_alerta,
+            mu_acelerando_jusante=mu_acelerando_jusante,
+            mascara_parada_longa=mascara_parada_longa,
+            vel_nominal=vel_nominal,
+            v_nominal=v_nominal,
+            v_sprint=v_sprint,
+            v_reduz=v_reduz,
+            v_reduz_profundo=v_reduz_profundo,
+            b2_lim=b2_lim,
+            b3_lim=b3_lim,
+            rampa_b2=rampa_b2,
+            rampa_b3=rampa_b3,
+            peso_retomada=peso_retomada,
+            margem_sprint_liga=margem_sprint_liga,
+            margem_sprint_desliga=margem_sprint_desliga,
+            b3_teto_seguro=B3_TETO_SEGURO,
+            tem_b1=TEM_B1,
+            tem_b4=TEM_B4,
+            habilitar_mod_profunda=HABILITAR_MODULACAO_PROFUNDA,
+            max_rampa_subida=MAX_RAMPA_SUBIDA_PASSO,
+            max_rampa_descida=MAX_RAMPA_DESCIDA_PASSO,
+            dt_s=time_step,
+            alpha_ewma=ALPHA_FILTRO_BUFFER,
+            c_b2=C_B2_GARRAFAS,
+            c_b3=C_B3_GARRAFAS,
+            limiar_manut_cph=LIMIAR_VELOCIDADE_MANUTENCAO,
+        )
+        v_otimizada = np.array(v_otim_l, dtype=float)
+        v_sug_bruta = np.array(v_bruta_l, dtype=float)
+        b2_eval = np.array(b2_sim_l, dtype=float)
+        b3_eval = np.array(b3_sim_l, dtype=float)
+    else:
+        # 1. Pertinências dos Buffers Filtrados (Malha Aberta Legado)
+        b2_baixo  = vec_trapezoidal(b2_hist, -1, 0, b2_lim - rampa_b2, b2_lim)
+        b2_normal = vec_trapezoidal(b2_hist, b2_lim - rampa_b2, b2_lim, 100, 101)
+        b3_normal = vec_trapezoidal(b3_hist, -1, 0, b3_lim, b3_lim + rampa_b3)
+        b3_alto   = vec_trapezoidal(b3_hist, b3_lim, b3_lim + rampa_b3, 100, 101)
 
-    num = (w_entrada_vazia * v_reduz) + \
-          (w_saida_leve * v_reduz) + \
-          (w_mod_profunda * v_reduz_profundo) + \
-          (w_retomada_sinc * v_nominal) + \
-          (w_ff_b4 * v_reduz) + \
-          (w_normal * v_nominal) + \
-          (w_sprint * v_sprint)
-    
-    den = w_entrada_vazia + w_saida_leve + w_mod_profunda + w_retomada_sinc + w_ff_b4 + w_normal + w_sprint
+        # 3. Balanço de Massa e Tendência de Aceleração da Máquina da Frente
+        deficit_escoamento_saida = np.where(v_out_real_hist < vel_nominal, np.clip((vel_nominal - v_out_real_hist) / (0.25 * vel_nominal), 0.0, 1.0), 0.0)
+        urgencia_b3 = np.maximum(deficit_escoamento_saida, np.clip((b3_hist - 75.0) / 10.0, 0.0, 1.0))
+        w_saida_cheia = np.where(
+            b3_hist >= B3_TETO_SEGURO,
+            b3_alto,
+            b3_alto * urgencia_b3 * (1.0 - peso_retomada * mu_acelerando_jusante)
+        )
+        w_retomada_sinc = np.where(
+            b3_hist >= B3_TETO_SEGURO,
+            0.0,
+            b3_alto * (peso_retomada * mu_acelerando_jusante)
+        )
 
-    if TEM_B1:
-        num += (w_ff_b1 * v_reduz)
-        den += w_ff_b1
+        # Feedforward B4 acoplado ao escoamento do Pasteurizador
+        w_ff_b4 = np.where(b3_hist < 75.0, b4_alerta * deficit_escoamento_saida, b4_alerta) if TEM_B4 else np.zeros_like(b2_hist)
 
-    den_safe = np.where(den == 0, 1.0, den)
-    v_sug_bruta = np.where(den == 0, v_nominal, num / den_safe)
-    v_piso_efetivo = np.where((w_mod_profunda > 0.01) & HABILITAR_MODULACAO_PROFUNDA, min(v_reduz, v_reduz_profundo), v_reduz)
-    v_sug_bruta = np.clip(v_sug_bruta, v_piso_efetivo, v_sprint)
+        # 4. Condição de Sprint / Sobrevelocidade com Histerese Dinâmica otimizada pelo CMA-ES (sem piso fixo hardcoded)
+        b2_sprint_off = float(min(56.0, max(b2_lim + 2.0, b2_lim + margem_sprint_desliga)))
+        b2_sprint_on = float(min(60.0, max(b2_sprint_off + 4.0, b2_lim + margem_sprint_liga)))
+        b3_sprint_on = float(max(50.0, b3_lim - 8.0))
+        b3_sprint_off = float(np.clip(b3_lim - 1.0, 48.0, B3_TETO_SEGURO))
+        limiar_folga_b3 = float(min(50.0, max(35.0, 0.55 * b3_lim)))
 
-    # 5. Slew-Rate Limiter (Proteção Mecânica na saída)
-    n_pts = len(v_sug_bruta)
-    v_otimizada = np.empty(n_pts, dtype=float)
-    
-    v_atual = v_nominal
-    for i in range(n_pts):
-        if mascara_parada_longa[i]:
-            v_atual = 0.0
-        else:
-            alvo = v_sug_bruta[i]
-            if v_atual == 0.0:
-                v_atual = min(alvo, v_reduz)
+        b3_folgado_arr = (b3_hist <= limiar_folga_b3)
+        saida_apta_arr = b3_folgado_arr | (v_out_real_hist >= 0.85 * vel_nominal)
+        trava_sprint_ok = (v_ech_real_hist >= 0.995 * vel_nominal)
+        cond_entrada_arr = (b2_hist >= b2_sprint_on) & (b3_hist <= b3_sprint_on) & saida_apta_arr & (w_ff_b1 == 0.0) & (b4_alerta == 0.0) & trava_sprint_ok
+        cond_corte_arr = (b2_hist <= b2_lim) | (b3_hist >= b3_lim) | ((~b3_folgado_arr) & (v_out_real_hist < 0.70 * vel_nominal)) | (w_ff_b1 >= 0.25) | (b4_alerta >= 0.25) | (~trava_sprint_ok)
+        cond_saida_arr = (b2_hist < b2_sprint_off) | (b3_hist > b3_sprint_off) | (~saida_apta_arr) | (w_ff_b1 > 0.0) | (b4_alerta > 0.05) | (~trava_sprint_ok)
+
+        w_sprint = np.zeros_like(b2_hist, dtype=float)
+        sprint_at = False
+        for i in range(len(b2_hist)):
+            if not sprint_at:
+                if cond_entrada_arr[i]:
+                    sprint_at = True
             else:
-                delta = alvo - v_atual
-                if delta > 0:
-                    v_atual += min(delta, MAX_RAMPA_SUBIDA)
-                elif delta < 0:
-                    v_atual -= min(abs(delta), MAX_RAMPA_DESCIDA)
+                if cond_corte_arr[i] or cond_saida_arr[i]:
+                    sprint_at = False
+            if sprint_at:
+                w_sprint[i] = 1.0
+
+        # ESTÁGIO 2: MODULAÇÃO PROFUNDA (Gargalo Severo de Jusante)
+        if HABILITAR_MODULACAO_PROFUNDA:
+            limiar_b3_profundo = np.maximum(75.0, b3_lim)
+            mu_b3_critico = vec_trapezoidal(b3_hist, limiar_b3_profundo, np.minimum(95.0, limiar_b3_profundo + 10.0), 100.0, 101.0)
+            mu_saida_lenta = np.where(v_out_real_hist < 0.70 * vel_nominal, np.clip((0.70 * vel_nominal - v_out_real_hist) / (0.20 * vel_nominal), 0.0, 1.0), 0.0)
+            urgencia_profunda = np.where(b3_hist >= 85.0, np.maximum(mu_saida_lenta, np.clip((b3_hist - 85.0) / 10.0, 0.0, 1.0)), mu_saida_lenta)
+            w_mod_profunda = mu_b3_critico * urgencia_profunda * (1.0 - peso_retomada * mu_acelerando_jusante)
+        else:
+            w_mod_profunda = np.zeros_like(b3_hist)
+
+        w_saida_leve = np.maximum(0.0, w_saida_cheia - w_mod_profunda)
+        w_entrada_vazia = b2_baixo
+        w_normal = np.minimum(b2_normal, b3_normal) * (1.0 - w_sprint)
+
+        num = (w_entrada_vazia * v_reduz) + \
+              (w_saida_leve * v_reduz) + \
+              (w_mod_profunda * v_reduz_profundo) + \
+              (w_retomada_sinc * v_nominal) + \
+              (w_ff_b4 * v_reduz) + \
+              (w_normal * v_nominal) + \
+              (w_sprint * v_sprint)
+        den = w_entrada_vazia + w_saida_leve + w_mod_profunda + w_retomada_sinc + w_ff_b4 + w_normal + w_sprint
+
+        if TEM_B1:
+            num += (w_ff_b1 * v_reduz)
+            den += w_ff_b1
+
+        den_safe = np.where(den == 0, 1.0, den)
+        v_sug_bruta = np.where(den == 0, v_nominal, num / den_safe)
+        v_piso_efetivo = np.where((w_mod_profunda > 0.01) & HABILITAR_MODULACAO_PROFUNDA, min(v_reduz, v_reduz_profundo), v_reduz)
+        v_sug_bruta = np.clip(v_sug_bruta, v_piso_efetivo, v_sprint)
+
+        # 5. Slew-Rate Limiter (Proteção Mecânica na saída)
+        n_pts = len(v_sug_bruta)
+        v_otimizada = np.empty(n_pts, dtype=float)
+        v_atual = v_nominal
+        for i in range(n_pts):
+            if mascara_parada_longa[i]:
+                v_atual = 0.0
+            else:
+                alvo = v_sug_bruta[i]
+                if v_atual == 0.0:
+                    v_atual = min(alvo, v_reduz)
                 else:
-                    v_atual = alvo
-        v_otimizada[i] = v_atual
+                    delta = alvo - v_atual
+                    if delta > 0:
+                        v_atual += min(delta, MAX_RAMPA_SUBIDA_PASSO)
+                    elif delta < 0:
+                        v_atual -= min(abs(delta), MAX_RAMPA_DESCIDA_PASSO)
+                    else:
+                        v_atual = alvo
+            v_otimizada[i] = v_atual
+
+        b2_eval = b2_hist
+        b3_eval = b3_hist
 
     # Métricas de Função Objetivo
     fator_porte = vel_nominal / 90000.0
     producao = np.sum(v_otimizada) / 3600.0 * time_step
-    paradas_soco = np.sum((v_otimizada > (vel_nominal * min_mod + 500.0)) & ((b2_hist <= LIMITE_FALTA_CLP) | (b3_hist >= LIMITE_ACUMULO_CLP)))
+    paradas_soco = np.sum((v_otimizada > (vel_nominal * min_mod + 500.0)) & ((b2_eval <= LIMITE_FALTA_CLP) | (b3_eval >= LIMITE_ACUMULO_CLP)))
     penalidade_acel = np.sum((np.diff(v_otimizada) / 1000.0) ** 2) * (fator_porte ** 0.5)
 
     # Risco de estresse no buffer: operar em alta modulação quando o buffer está em nível de perigo
     stress_critico = np.maximum(0.0, (v_otimizada - 0.75 * vel_nominal) / (0.25 * vel_nominal))
-    penalidade_stress_buffer = np.sum(((b2_hist <= LIMITE_FALTA_CLP) | (b3_hist >= B3_TETO_SEGURO)) * stress_critico) * 200.0 * fator_porte
+    penalidade_stress_buffer = np.sum(((b2_eval <= LIMITE_FALTA_CLP) | (b3_eval >= B3_TETO_SEGURO)) * stress_critico) * 200.0 * fator_porte
 
     # Risco iminente de intertravamento físico do CLP
-    amostras_intertrav_iminente = np.sum(((b2_hist <= max(8.0, LIMITE_FALTA_CLP - 2.0)) | (b3_hist >= LIMITE_ACUMULO_CLP)) & (v_otimizada > 0.82 * vel_nominal))
+    amostras_intertrav_iminente = np.sum(((b2_eval <= max(8.0, LIMITE_FALTA_CLP - 2.0)) | (b3_eval >= LIMITE_ACUMULO_CLP)) & (v_otimizada > 0.82 * vel_nominal))
     penalidade_intertrav = amostras_intertrav_iminente * 1200.0 * fator_porte
 
     penalidade_bounds = 0.0
@@ -779,6 +857,8 @@ def simular_controle_v4(x_params, override_vel_nominal=None):
         penalidade_bounds += ((margem_sprint_desliga + 4.0 - margem_sprint_liga) ** 2) * 5000.0
 
     score = producao - (paradas_soco * 2500.0 * fator_porte) - (penalidade_acel * 15.0) - penalidade_stress_buffer - penalidade_intertrav - (penalidade_bounds * fator_porte)
+    if retornar_buffers:
+        return score, producao, v_otimizada, v_sug_bruta, b2_eval, b3_eval
     return score, producao, v_otimizada, v_sug_bruta
 
 # Função wrapper para o CMA-ES
@@ -789,7 +869,7 @@ def obj_cma(params):
 # =====================================================================
 # 4. ALGORITMO DE OTIMIZAÇÃO CMA-ES
 # =====================================================================
-def cma_es(func, x0, sigma0=1.5, max_iter=150, seed=42):
+def cma_es(func, x0, sigma0=1.5, max_iter=150, seed=42, min_iter=50, paciencia=25, sigma_tol=0.15, n_workers=None):
     rng = np.random.default_rng(seed)
     n = len(x0)
     lam = 4 + int(np.floor(3 * np.log(n)))
@@ -819,49 +899,85 @@ def cma_es(func, x0, sigma0=1.5, max_iter=150, seed=42):
     melhor_score = -np.inf
     melhor_x = xmean.copy()
     historico_scores = []
+    score_ref_estag = -np.inf
+    geracoes_sem_melhora = 0
+
+    if n_workers is None:
+        n_workers = min(4, max(1, (os.cpu_count() or 1) // 2))
+    workers_eff = min(lam, max(1, int(n_workers)))
+
+    pool = None
+    if workers_eff > 1 and "fork" in mp.get_all_start_methods():
+        try:
+            pool = mp.get_context("fork").Pool(processes=workers_eff)
+        except Exception:
+            pool = None
 
     print(f"\n{'='*75}")
-    print(f" INICIANDO OTIMIZAÇÃO CMA-ES V4 | {n} PARÂMETROS REAIS | Gerações: {max_iter}")
+    print(f" INICIANDO OTIMIZAÇÃO CMA-ES V4 | {n} PARÂMETROS REAIS | Gerações: {max_iter} | Núcleos: {workers_eff if pool else 1}")
     print(f"{'='*75}")
 
-    for gen in range(max_iter):
-        arz = rng.standard_normal((lam, n))
-        arx = xmean + sigma * (arz @ (B * D).T)
+    try:
+        for gen in range(max_iter):
+            arz = rng.standard_normal((lam, n))
+            arx = xmean + sigma * (arz @ (B * D).T)
 
-        fitness = np.zeros(lam)
-        for i in range(lam):
-            fitness[i] = func(arx[i])
+            if pool is not None:
+                try:
+                    fitness = np.array(pool.map(func, [arx[i] for i in range(lam)]), dtype=float)
+                except Exception:
+                    pool.close()
+                    pool.join()
+                    pool = None
+                    fitness = np.array([func(arx[i]) for i in range(lam)], dtype=float)
+            else:
+                fitness = np.array([func(arx[i]) for i in range(lam)], dtype=float)
 
-        idx = np.argsort(fitness)[::-1]
+            idx = np.argsort(fitness)[::-1]
 
-        if fitness[idx[0]] > melhor_score:
-            melhor_score = fitness[idx[0]]
-            melhor_x = arx[idx[0]].copy()
+            if fitness[idx[0]] > melhor_score:
+                melhor_score = fitness[idx[0]]
+                melhor_x = arx[idx[0]].copy()
 
-        historico_scores.append(melhor_score)
+            historico_scores.append(melhor_score)
 
-        if gen % 10 == 0 or gen == max_iter - 1:
-            print(f" Geração {gen:3d} | Melhor Fitness: {melhor_score:,.1f} | σ: {sigma:.4f}")
+            limiar_melhora = max(100.0, abs(score_ref_estag) * 1e-4) if np.isfinite(score_ref_estag) else 100.0
+            if (not np.isfinite(score_ref_estag)) or (melhor_score - score_ref_estag) > limiar_melhora:
+                score_ref_estag = melhor_score
+                geracoes_sem_melhora = 0
+            else:
+                geracoes_sem_melhora += 1
 
-        xold = xmean.copy()
-        xmean = weights @ arx[idx[:mu]]
+            if gen % 10 == 0 or gen == max_iter - 1:
+                print(f" Geração {gen:3d} | Melhor Fitness: {melhor_score:,.1f} | σ: {sigma:.4f}")
 
-        ps = (1 - cs) * ps + np.sqrt(cs * (2 - cs) * mueff) * invsqrtC @ (xmean - xold) / sigma
-        hsig = (np.linalg.norm(ps) / np.sqrt(1 - (1 - cs) ** (2 * (gen + 1))) / chiN) < (1.4 + 2 / (n + 1))
-        pc = (1 - cc) * pc + hsig * np.sqrt(cc * (2 - cc) * mueff) * (xmean - xold) / sigma
+            if (gen + 1) >= min_iter and geracoes_sem_melhora >= paciencia and sigma < sigma_tol:
+                print(f" ✓ Convergência atingida na geração {gen} (estagnação por {geracoes_sem_melhora} gerações com σ={sigma:.4f} < {sigma_tol}). Encerrando antecipadamente.")
+                break
 
-        artmp = (1 / sigma) * (arx[idx[:mu]] - xold)
-        C_mu = np.einsum('k,ki,kj->ij', weights, artmp, artmp)
-        C = (1 - c1 - cmu) * C + c1 * (np.outer(pc, pc) + (1 - hsig) * cc * (2 - cc) * C) + cmu * C_mu
+            xold = xmean.copy()
+            xmean = weights @ arx[idx[:mu]]
 
-        sigma *= np.exp((cs / damps) * (np.linalg.norm(ps) / chiN - 1))
+            ps = (1 - cs) * ps + np.sqrt(cs * (2 - cs) * mueff) * invsqrtC @ (xmean - xold) / sigma
+            hsig = (np.linalg.norm(ps) / np.sqrt(1 - (1 - cs) ** (2 * (gen + 1))) / chiN) < (1.4 + 2 / (n + 1))
+            pc = (1 - cc) * pc + hsig * np.sqrt(cc * (2 - cc) * mueff) * (xmean - xold) / sigma
 
-        if gen - eigeneval > lam / (c1 + cmu) / n / 10:
-            eigeneval = gen
-            C = np.triu(C) + np.triu(C, 1).T
-            D, B = np.linalg.eigh(C)
-            D = np.sqrt(np.maximum(D, 1e-20))
-            invsqrtC = B @ np.diag(1.0 / D) @ B.T
+            artmp = (1 / sigma) * (arx[idx[:mu]] - xold)
+            C_mu = np.einsum('k,ki,kj->ij', weights, artmp, artmp)
+            C = (1 - c1 - cmu) * C + c1 * (np.outer(pc, pc) + (1 - hsig) * cc * (2 - cc) * C) + cmu * C_mu
+
+            sigma *= np.exp((cs / damps) * (np.linalg.norm(ps) / chiN - 1))
+
+            if gen - eigeneval > lam / (c1 + cmu) / n / 10:
+                eigeneval = gen
+                C = np.triu(C) + np.triu(C, 1).T
+                D, B = np.linalg.eigh(C)
+                D = np.sqrt(np.maximum(D, 1e-20))
+                invsqrtC = B @ np.diag(1.0 / D) @ B.T
+    finally:
+        if pool is not None:
+            pool.close()
+            pool.join()
 
     return melhor_x, melhor_score, historico_scores
 
@@ -872,49 +988,32 @@ melhores_params, melhor_score, hist_scores = cma_es(
     func=obj_cma,
     x0=x_inicial,
     sigma0=1.8,
-    max_iter=200
+    max_iter=200,
+    n_workers=NUCLEOS_OTIMIZADOR,
 )
 
 # Execução final com os melhores parâmetros
-_, producao_otimizada, v_sug_final, v_alvo_bruta = simular_controle_v4(melhores_params)
+_, producao_otimizada, v_sug_final, v_alvo_bruta, b2_sim_final, b3_sim_final = simular_controle_v4(
+    melhores_params, retornar_buffers=True
+)
 
 # =====================================================================
 # 5. DIAGNÓSTICO DE CAUSA-RAIZ (CÓDIGOS DE MOTIVO / ENUM)
 # =====================================================================
-if TEM_B1:
-    b1_opt = float(np.clip(melhores_params[0], LIMITES_CMA[0][0], LIMITES_CMA[0][1]))
-    b2_opt = float(np.clip(melhores_params[1], LIMITES_CMA[1][0], LIMITES_CMA[1][1]))
-    b3_opt = float(np.clip(melhores_params[2], LIMITES_CMA[2][0], LIMITES_CMA[2][1]))
-    b4_opt = float(np.clip(melhores_params[3], LIMITES_CMA[3][0], LIMITES_CMA[3][1]))
-    rampa_b2_opt = float(np.clip(melhores_params[4], LIMITES_CMA[4][0], LIMITES_CMA[4][1]))
-    rampa_b3_opt = float(np.clip(melhores_params[5], LIMITES_CMA[5][0], LIMITES_CMA[5][1]))
-    antecip_b1_opt = float(np.clip(melhores_params[6], LIMITES_CMA[6][0], LIMITES_CMA[6][1]))
-    antecip_b4_opt = float(np.clip(melhores_params[7], LIMITES_CMA[7][0], LIMITES_CMA[7][1]))
-    peso_retomada_opt = float(np.clip(melhores_params[8], LIMITES_CMA[8][0], LIMITES_CMA[8][1]))
-    if OTIMIZAR_MIN_MODULACAO:
-        min_mod_opt = float(np.clip(melhores_params[9] / 100.0, LIMITES_CMA[9][0] / 100.0, LIMITES_CMA[9][1] / 100.0))
-    else:
-        min_mod_opt = float(MIN_MODULACAO)
-    margem_sprint_desliga_opt = float(np.clip(melhores_params[11], LIMITES_CMA[11][0], LIMITES_CMA[11][1]))
-    margem_sprint_liga_opt = float(max(margem_sprint_desliga_opt + 4.0, np.clip(melhores_params[10], LIMITES_CMA[10][0], LIMITES_CMA[10][1])))
-    fator_sprint_opt = float(FATOR_SOBREMARCHA)
-else:
-    b1_opt = None
-    antecip_b1_opt = None
-    b2_opt = float(np.clip(melhores_params[0], LIMITES_CMA[0][0], LIMITES_CMA[0][1]))
-    b3_opt = float(np.clip(melhores_params[1], LIMITES_CMA[1][0], LIMITES_CMA[1][1]))
-    b4_opt = float(np.clip(melhores_params[2], LIMITES_CMA[2][0], LIMITES_CMA[2][1]))
-    rampa_b2_opt = float(np.clip(melhores_params[3], LIMITES_CMA[3][0], LIMITES_CMA[3][1]))
-    rampa_b3_opt = float(np.clip(melhores_params[4], LIMITES_CMA[4][0], LIMITES_CMA[4][1]))
-    antecip_b4_opt = float(np.clip(melhores_params[5], LIMITES_CMA[5][0], LIMITES_CMA[5][1]))
-    peso_retomada_opt = float(np.clip(melhores_params[6], LIMITES_CMA[6][0], LIMITES_CMA[6][1]))
-    if OTIMIZAR_MIN_MODULACAO:
-        min_mod_opt = float(np.clip(melhores_params[7] / 100.0, LIMITES_CMA[7][0] / 100.0, LIMITES_CMA[7][1] / 100.0))
-    else:
-        min_mod_opt = float(MIN_MODULACAO)
-    margem_sprint_desliga_opt = float(np.clip(melhores_params[9], LIMITES_CMA[9][0], LIMITES_CMA[9][1]))
-    margem_sprint_liga_opt = float(max(margem_sprint_desliga_opt + 4.0, np.clip(melhores_params[8], LIMITES_CMA[8][0], LIMITES_CMA[8][1])))
-    fator_sprint_opt = float(FATOR_SOBREMARCHA)
+p_opt = decodificar_parametros_cma(melhores_params)
+b1_opt = p_opt["b1_lim"]
+b2_opt = p_opt["b2_lim"]
+b3_opt = p_opt["b3_lim"]
+b4_opt = p_opt["b4_lim"]
+rampa_b2_opt = p_opt["rampa_b2"]
+rampa_b3_opt = p_opt["rampa_b3"]
+antecip_b1_opt = p_opt["antecip_b1"]
+antecip_b4_opt = p_opt["antecip_b4"]
+peso_retomada_opt = p_opt["peso_retomada"]
+min_mod_opt = p_opt["min_mod"]
+margem_sprint_desliga_opt = p_opt["margem_sprint_desliga"]
+margem_sprint_liga_opt = float(max(margem_sprint_desliga_opt + 4.0, p_opt["margem_sprint_liga"]))
+fator_sprint_opt = float(FATOR_SOBREMARCHA)
 
 # Carregar mapa de motivos
 mapa_motivos = {}
@@ -928,12 +1027,14 @@ motivos_cod = []
 
 for i in range(n_pts):
     v = v_sug_final[i]
+    b2_r_i = b2_sim_final[i]
+    b3_r_i = b3_sim_final[i]
     if v == 0.0:
-        if b2_hist[i] <= 10.0 and b3_hist[i] >= 90.0:
+        if b2_r_i <= 10.0 and b3_r_i >= 90.0:
             m_id = 90  # PARADA_SEGURANCA_BUFFER
-        elif b2_hist[i] <= 10.0:
+        elif b2_r_i <= 10.0:
             m_id = 91  # PARADA_INTERTRAV_ENTRADA_ECI
-        elif b3_hist[i] >= 90.0:
+        elif b3_r_i >= 90.0:
             m_id = 92  # PARADA_INTERTRAV_SAIDA_PASTEURIZADOR
         else:
             m_id = 99  # PARADA_EXTERNA_MANUTENCAO
@@ -945,42 +1046,88 @@ for i in range(n_pts):
         # Velocidade abaixo da nominal -> Diagnosticar Causa Raiz
         if v_alvo_bruta[i] > v + 150.0:
             m_id = 60  # LIMITADOR_RAMPA_MECANICA
-        elif HABILITAR_MODULACAO_PROFUNDA and v <= (VELOCIDADE_NOMINAL_ECH * min_mod_opt + 500.0) and b3_hist[i] >= b3_opt and (v <= VELOCIDADE_NOMINAL_ECH * MIN_MOD_PROFUNDA + 2000.0):
+        elif HABILITAR_MODULACAO_PROFUNDA and v <= (VELOCIDADE_NOMINAL_ECH * min_mod_opt + 500.0) and b3_r_i >= b3_opt and (v <= VELOCIDADE_NOMINAL_ECH * MIN_MOD_PROFUNDA + 2000.0):
             m_id = 26  # GARGALO_CRITICO_JUSANTE_ESTAGIO2
-        elif b2_hist[i] < b2_opt and b3_hist[i] > b3_opt:
+        elif b2_r_i < b2_opt and b3_r_i > b3_opt:
             m_id = 30  # CONFLITO_ENTRADA_SAIDA
-        elif b3_hist[i] > b3_opt and trend_vout_hist[i] > 20.0:
+        elif b3_r_i > b3_opt and trend_vout_hist[i] > 20.0:
             m_id = 25  # RETOMADA_ACELERANDO_JUSANTE
-        elif b3_hist[i] > b3_opt:
+        elif b3_r_i > b3_opt:
             m_id = 20  # ACUMULO_SAIDA_B3
-        elif b2_hist[i] < b2_opt:
+        elif b2_r_i < b2_opt:
             m_id = 10  # FALTA_ENTRADA_B2
         elif v_out_real_hist[i] < 0.85 * VELOCIDADE_NOMINAL_ECH:
             m_id = 80  # MAQUINA_JUSANTE_LENTA
         elif v_in_real_hist[i] < 0.85 * VELOCIDADE_NOMINAL_ECH:
             m_id = 70  # MAQUINA_MONTANTE_LENTA
-        elif b4_hist[i] > b4_opt:
+        elif TEM_B4 and b4_opt is not None and b4_hist[i] > b4_opt:
             m_id = 50  # FEEDFORWARD_ALERTA_B4
         elif TEM_B1 and b1_opt is not None and b1_hist[i] < b1_opt:
             m_id = 40  # FEEDFORWARD_ALERTA_B1
         else:
-            m_id = 20 if (b3_hist[i] - b3_opt) > (b2_opt - b2_hist[i]) else 10
+            m_id = 20 if (b3_r_i - b3_opt) > (b2_opt - b2_r_i) else 10
 
     motivos_id[i] = m_id
     info = mapa_motivos.get(str(m_id), {"codigo": "MODULANDO"})
     motivos_cod.append(info.get("codigo", "MODULANDO"))
 
+# Detecção automática do platô de rastejo e calibração de taxa_risco / custo_parada_gf no CSV histórico
+corte_detectado = calcular_corte_parada_hist(v_ech_real_hist, VELOCIDADE_NOMINAL_ECH)
+try:
+    cal_med = calibrar_metricas_medidor_csv(
+        ts_series=df["Timestamp"],
+        v_ech=v_ech_real_hist,
+        v_in=v_in_real_hist,
+        v_out=v_out_real_hist,
+        b1=b1_raw,
+        b2=b2_raw,
+        b3=b3_raw,
+        b4=b4_raw,
+        b1_lim=b1_opt,
+        b2_lim=b2_opt,
+        b3_lim=b3_opt,
+        b4_lim=b4_opt,
+        vel_nom=VELOCIDADE_NOMINAL_ECH,
+        limiar_parada_cph=corte_detectado,
+        status_arr=status_maquina_arr,
+        tem_b1=TEM_B1,
+        tem_b4=TEM_B4,
+        default_time_step=float(time_step),
+    )
+    print(
+        f"➔ Medidor calibrado via histórico ({cal_med['horas_ativas_hist']:.1f}h ativas): "
+        f"taxa_risco={cal_med['taxa_risco_zona_parada']:.4f} ({cal_med['falhas_criticas_hist']}/{cal_med['incursoes_criticas_hist']}) | "
+        f"custo_parada_gf={cal_med['custo_medio_parada_gf']:.1f} gf ({cal_med['eventos_evitaveis_hist']} eventos)"
+    )
+except Exception as e_cal:
+    print(f"⚠️ Aviso ao calibrar métricas do medidor pelo CSV (usando padrão): {e_cal}")
+    cal_med = {
+        "taxa_risco_zona_parada": 0.12,
+        "custo_medio_parada_gf": 1500.0,
+        "incursoes_criticas_hist": 0,
+        "defesas_criticas_hist": 0,
+        "falhas_criticas_hist": 0,
+        "eventos_evitaveis_hist": 0,
+        "gf_evitaveis_hist": 0.0,
+        "horas_ativas_hist": 0.0,
+        "paradas_evitaveis_por_hora_hist": 0.0,
+        "calibrado_taxa_risco": False,
+        "calibrado_custo_parada": False,
+        "calibrado_do_csv": False,
+    }
+
 # Salvar parâmetros otimizados em JSON
 parametros_json = {
     "tem_b1": TEM_B1,
+    "tem_b4": TEM_B4,
     "b1_lim": round(b1_opt, 2) if b1_opt is not None else None,
     "b2_lim": round(b2_opt, 2),
     "b3_lim": round(b3_opt, 2),
-    "b4_lim": round(b4_opt, 2),
+    "b4_lim": round(b4_opt, 2) if b4_opt is not None else None,
     "rampa_b2": round(rampa_b2_opt, 2),
     "rampa_b3": round(rampa_b3_opt, 2),
     "antecipacao_b1": round(antecip_b1_opt, 2) if antecip_b1_opt is not None else None,
-    "antecipacao_b4": round(antecip_b4_opt, 2),
+    "antecipacao_b4": round(antecip_b4_opt, 2) if antecip_b4_opt is not None else None,
     "fator_reducao": round(min_mod_opt, 3),
     "peso_retomada_tendencia": round(peso_retomada_opt, 3),
     "fator_sprint": round(fator_sprint_opt, 3),
@@ -998,10 +1145,18 @@ parametros_json = {
     "velocidade_sprint_cph": round(VELOCIDADE_SPRINT_CPH, 1),
     "fator_sprint": round(fator_sprint_opt, 6),
     "margem_sprint_b2_liga": round(margem_sprint_liga_opt, 2),
-    "margem_sprint_b2_desliga": round(margem_sprint_desliga_opt, 2)
+    "margem_sprint_b2_desliga": round(margem_sprint_desliga_opt, 2),
+    "velocidade_corte_parada_cph": float(corte_detectado),
+    "taxa_risco_zona_parada": float(cal_med["taxa_risco_zona_parada"]),
+    "custo_medio_parada_gf": float(cal_med["custo_medio_parada_gf"]),
 }
 
-# 1. Salvar parametros_controle_v4.json no perfil e espelhar na raiz
+# 1. Garante pastas de saida e salva parametros_controle_v4.json no perfil e na raiz
+os.makedirs(pasta_entrada, exist_ok=True)
+os.makedirs(pasta_saida, exist_ok=True)
+os.makedirs(pasta_graficos, exist_ok=True)
+os.makedirs(pasta_relatorios, exist_ok=True)
+
 caminho_params_perfil = os.path.join(pasta_saida, "parametros_controle_v4.json")
 with open(caminho_params_perfil, "w", encoding="utf-8") as f:
     json.dump(parametros_json, f, indent=4)
@@ -1026,16 +1181,6 @@ if os.path.exists(caminho_opc_leitura):
             med_base = normalizar_nome_tabela(unidade, linha, "_v4")
             cfg_opc["telemetria_influx"]["measurement_destino"] = med_base
             cfg_opc["telemetria_influx"]["measurement_medidor"] = f"{med_base}_medidor"
-            # Detecção automática do platô de rastejo no histórico para o corte do medidor de ganho
-            corte_base = round(0.20 * VELOCIDADE_NOMINAL_ECH) if VELOCIDADE_NOMINAL_ECH > 0 else 18000.0
-            v_rastejo = v_ech_real_hist[(v_ech_real_hist > 1000.0) & (v_ech_real_hist <= 0.35 * VELOCIDADE_NOMINAL_ECH)]
-            if len(v_rastejo) >= 20:
-                bins_rastejo = np.round(v_rastejo / 500.0) * 500.0
-                vals_u, counts_u = np.unique(bins_rastejo, return_counts=True)
-                pico_rastejo = float(vals_u[np.argmax(counts_u)])
-                corte_detectado = max(corte_base, float(round((pico_rastejo * 1.15) / 500.0) * 500.0))
-            else:
-                corte_detectado = float(corte_base)
             sinal_opc = cfg_opc.get("telemetria_influx", {}).get("sinal_trava_aberta", 0)
             try:
                 sinal_opc_inv = int(sinal_opc) == 1
@@ -1047,6 +1192,8 @@ if os.path.exists(caminho_opc_leitura):
                 else (bool(cfg_opc.get("maquinas", {}).get("trava_entrada_invertida", False)) or sinal_opc_inv)
             )
             cfg_opc["telemetria_influx"]["velocidade_quando_trava_acionada"] = float(corte_detectado)
+            cfg_opc["telemetria_influx"]["taxa_risco_zona_parada"] = float(cal_med["taxa_risco_zona_parada"])
+            cfg_opc["telemetria_influx"]["custo_medio_parada_gf"] = float(cal_med["custo_medio_parada_gf"])
             cfg_opc["telemetria_influx"].pop("limiar_parada_cph", None)
             cfg_opc["telemetria_influx"].pop("limiar_regime_off_cph", None)
             cfg_opc["telemetria_influx"].pop("min_horas_off_baseline", None)
@@ -1137,14 +1284,15 @@ cod_funcao = (
     .replace("__DATA_GERACAO__", dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
     .replace("__VEL_NOMINAL__", str(int(VELOCIDADE_NOMINAL_ECH)))
     .replace("__TEM_B1__", "True" if TEM_B1 else "False")
+    .replace("__TEM_B4__", "True" if TEM_B4 else "False")
     .replace("__B1_OPT__", f"{b1_opt:.2f}" if b1_opt is not None else "None")
     .replace("__B2_OPT__", f"{b2_opt:.2f}")
     .replace("__B3_OPT__", f"{b3_opt:.2f}")
-    .replace("__B4_OPT__", f"{b4_opt:.2f}")
+    .replace("__B4_OPT__", f"{b4_opt:.2f}" if b4_opt is not None else "None")
     .replace("__RAMPA_B2_OPT__", f"{rampa_b2_opt:.2f}")
     .replace("__RAMPA_B3_OPT__", f"{rampa_b3_opt:.2f}")
     .replace("__ANTECIP_B1_OPT__", f"{antecip_b1_opt:.2f}" if antecip_b1_opt is not None else "None")
-    .replace("__ANTECIP_B4_OPT__", f"{antecip_b4_opt:.2f}")
+    .replace("__ANTECIP_B4_OPT__", f"{antecip_b4_opt:.2f}" if antecip_b4_opt is not None else "None")
     .replace("__MIN_MOD_OPT__", f"{min_mod_opt:.3f}")
     .replace("__PESO_RETOMADA_OPT__", f"{peso_retomada_opt:.3f}")
     .replace("__FATOR_SPRINT_OPT__", f"{fator_sprint_opt:.6f}")
@@ -1248,13 +1396,15 @@ df_export = pd.DataFrame({
     "Velocidade_Saida_PZ": v_out_real_hist,
     "Buffer_B2_Bruto": b2_raw,
     "Buffer_B2_Filtrado": b2_hist,
+    "Buffer_B2_Simulado": b2_sim_final,
     "Buffer_B3_Bruto": b3_raw,
     "Buffer_B3_Filtrado": b3_hist,
+    "Buffer_B3_Simulado": b3_sim_final,
     "Tendencia_Aceleracao_Saida": trend_vout_hist
 })
-if COL_B1_DPL_UIP:
+if TEM_B1:
     df_export["Buffer_B1_Filtrado"] = b1_hist
-if COL_B4_PZ_EPC:
+if TEM_B4:
     df_export["Buffer_B4_Filtrado"] = b4_hist
 
 caminho_csv_otim = os.path.join(pasta_saida, "dados_velocidade_otimizada_v4.csv")
@@ -1425,8 +1575,19 @@ if TEM_B1 and b1_opt is not None and antecip_b1_opt is not None:
     rel.append(f"➔ Feedforward Extremo B1       : < {b1_opt:.1f}% (Margem: {antecip_b1_opt:.1f}%)")
 else:
     rel.append("➔ Feedforward Extremo B1       : [Desativado / Topologia sem B1]")
-rel.append(f"➔ Feedforward Extremo B4       : > {b4_opt:.1f}% (Margem: {antecip_b4_opt:.1f}%)")
+if TEM_B4 and b4_opt is not None and antecip_b4_opt is not None:
+    rel.append(f"➔ Feedforward Extremo B4       : > {b4_opt:.1f}% (Margem: {antecip_b4_opt:.1f}%)")
+else:
+    rel.append("➔ Feedforward Extremo B4       : [Desativado / Topologia sem B4]")
 rel.append(f"➔ Fator Retomada Sincronizada  : {peso_retomada_opt*100:.1f}% de alívio quando a jusante está acelerando")
+rel.append("")
+rel.append("[CALIBRAÇÃO AUTOMÁTICA DO MEDIDOR DE GANHO (HISTÓRICO)]")
+rel.append(f"➔ Horas Ativas Auditadas        : {cal_med['horas_ativas_hist']:.1f} h (Corte parada: {corte_detectado:,.0f} CPH)")
+rel.append(f"➔ Incursões Críticas / Falhas  : {cal_med['incursoes_criticas_hist']:,} incursões | {cal_med['defesas_criticas_hist']:,} defesas | {cal_med['falhas_criticas_hist']:,} falhas")
+rel.append(f"➔ Taxa de Risco (Zona Crítica) : {cal_med['taxa_risco_zona_parada']:.4f} ({cal_med['taxa_risco_zona_parada']*100:.2f}%){' [Histórico CSV]' if cal_med['calibrado_taxa_risco'] else ' [Padrão 0.12]'}")
+rel.append(f"➔ Eventos Evitáveis / Hora     : {cal_med['eventos_evitaveis_hist']:,} eventos ({cal_med['paradas_evitaveis_por_hora_hist']:.2f}/h) | Perda: {cal_med['gf_evitaveis_hist']:,.1f} gf")
+rel.append(f"➔ Custo Médio por Parada       : {cal_med['custo_medio_parada_gf']:,.1f} gf/parada{' [Histórico CSV]' if cal_med['calibrado_custo_parada'] else ' [Padrão 1500.0]'}")
+rel.append(f"➔ Ganho Médio por Defesa       : {cal_med['taxa_risco_zona_parada'] * cal_med['custo_medio_parada_gf']:,.1f} gf")
 rel.append("="*75)
 
 relatorio_texto = "\n".join(rel)

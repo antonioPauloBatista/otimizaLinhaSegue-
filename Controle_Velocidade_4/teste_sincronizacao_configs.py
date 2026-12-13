@@ -111,6 +111,17 @@ class TesteSincronizacaoConfigParaOPC(unittest.TestCase):
         self.assertAlmostEqual(v_calc, v_sprint_esperado, delta=0.5, msg=f"Velocidade em sprint {v_calc} diferente de {v_sprint_esperado}")
         self.assertEqual(motivo, 1, f"Motivo deveria ser 1 (Sprint), obtido: {motivo}")
 
+    def test_sincronizacao_calibracao_medidor(self):
+        """Valida se taxa_risco_zona_parada e custo_medio_parada_gf batem entre parametros e config_opc."""
+        if self.cfg_params and "taxa_risco_zona_parada" in self.cfg_params:
+            taxa_p = float(self.cfg_params["taxa_risco_zona_parada"])
+            taxa_opc = float(self.cfg_opc["telemetria_influx"].get("taxa_risco_zona_parada", -1.0))
+            self.assertAlmostEqual(taxa_opc, taxa_p, places=4)
+        if self.cfg_params and "custo_medio_parada_gf" in self.cfg_params:
+            custo_p = float(self.cfg_params["custo_medio_parada_gf"])
+            custo_opc = float(self.cfg_opc["telemetria_influx"].get("custo_medio_parada_gf", -1.0))
+            self.assertAlmostEqual(custo_opc, custo_p, places=1)
+
 def executar_teste():
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(TesteSincronizacaoConfigParaOPC)
     runner = unittest.TextTestRunner(verbosity=2)

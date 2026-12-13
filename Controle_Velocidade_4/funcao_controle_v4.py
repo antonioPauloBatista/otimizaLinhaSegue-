@@ -27,8 +27,8 @@ class ControladorVelocidadeV4:
                  banda_morta_cph=300.0,
                  fator_sprint=None,
                  velocidade_sprint_cph=None,
-                 margem_sprint_b2_liga=24.80,
-                 margem_sprint_b2_desliga=2.00,
+                 margem_sprint_b2_liga=25.00,
+                 margem_sprint_b2_desliga=9.46,
                  tempo_minimo_sprint_s=0.0,
                  alpha_ewma=None,
                  min_mod=None,
@@ -39,19 +39,24 @@ class ControladorVelocidadeV4:
         # Conforme diretriz de automação e segurança: NUNCA se utiliza a sobremarcha/sprint como base da rampa.
         self.vel_nom = float(velocidade_nominal)
         self.tem_b1 = bool(True)
-        self.b1_lim = float(15.00) if self.tem_b1 and 15.00 is not None else None
+        self.tem_b4 = bool(True)
+        _b1_opt = 23.88
+        _b4_opt = 76.35
+        _antecip_b1_opt = 25.00
+        _antecip_b4_opt = 15.00
+        self.b1_lim = float(_b1_opt) if self.tem_b1 and _b1_opt is not None else None
         self.b2_lim = 25.00
-        self.b3_lim = 82.37
-        self.b4_lim = 93.34
-        self.rampa_b2 = 15.88
+        self.b3_lim = 84.77
+        self.b4_lim = float(_b4_opt) if self.tem_b4 and _b4_opt is not None else None
+        self.rampa_b2 = 15.81
         self.rampa_b3 = 20.00
-        self.antecip_b1 = float(9.25) if self.tem_b1 and 9.25 is not None else None
-        self.antecip_b4 = 14.78
+        self.antecip_b1 = float(_antecip_b1_opt) if self.tem_b1 and _antecip_b1_opt is not None else None
+        self.antecip_b4 = float(_antecip_b4_opt) if self.tem_b4 and _antecip_b4_opt is not None else None
         self.min_mod = float(min_mod) if min_mod is not None else 0.850
         self.min_mod_profundo = float(min_mod_profundo) if min_mod_profundo is not None else 0.722
         self.habilitar_modulacao_profunda = bool(habilitar_modulacao_profunda)
         self.limiar_b3_profundo = float(limiar_b3_ativacao_profunda) if limiar_b3_ativacao_profunda is not None else max(75.0, self.b3_lim)
-        self.peso_retomada = 0.370
+        self.peso_retomada = 0.204
         if velocidade_sprint_cph is not None and float(velocidade_sprint_cph) > 0:
             self.velocidade_sprint_cph = float(velocidade_sprint_cph)
             self.fator_sprint = self.velocidade_sprint_cph / float(self.vel_nom)
@@ -65,7 +70,7 @@ class ControladorVelocidadeV4:
         self.margem_sprint_b2_desliga = float(margem_sprint_b2_desliga)
         self.tempo_minimo_sprint_s = float(tempo_minimo_sprint_s)
         self.banda_morta = float(banda_morta_cph)
-        self.alpha_ewma = float(alpha_ewma) if alpha_ewma is not None else 0.65
+        self.alpha_ewma = float(alpha_ewma) if alpha_ewma is not None else 0.58
 
         # Estado da Histerese e Anti-Hunting do Sprint
         self.sprint_ativo = False
@@ -133,7 +138,10 @@ class ControladorVelocidadeV4:
         self.b3_f = 50.0
         self.b4_f = 50.0
         self.b2_raw_anterior = None
+        self.b3_raw_anterior = None
         self.v_saida_anterior = None
+        self.trend_vout_f = 0.0
+        self.alpha_trend_vout = 0.5
         self.v_atual = float(v_atual_inicial) if v_atual_inicial is not None else self.vel_nom
         self.v_alvo_estabilizado = self.v_atual
         self.ultimo_motivo_id = 0
@@ -279,7 +287,7 @@ class ControladorVelocidadeV4:
         # Se v_atual medido do CLP não for informado, adota o valor interno atual (self.v_atual)
         v_maquina = float(v_atual) if v_atual is not None else float(self.v_atual)
 
-        # 1. Filtro EWMA contínuo com Fast-Path / Bypass Dinâmico para B2
+        # 1. Filtro EWMA contínuo com Fast-Path / Bypass Dinâmico para B2 e B3
         delta_b2_raw = 0.0
         if self.b2_raw_anterior is not None:
             delta_b2_raw = float(b2) - self.b2_raw_anterior
@@ -291,16 +299,27 @@ class ControladorVelocidadeV4:
         else:
             self.b2_f = self.filtrar_buffer(b2, self.b2_f)
 
+        delta_b3_raw = 0.0
+        if self.b3_raw_anterior is not None:
+            delta_b3_raw = float(b3) - self.b3_raw_anterior
+        self.b3_raw_anterior = float(b3)
+
+        bypass_b3 = (v_out < 0.20 * self.vel_nom) and (delta_b3_raw >= 15.0 or float(b3) >= 85.0)
+        if bypass_b3:
+            self.b3_f = float(b3)
+        else:
+            self.b3_f = self.filtrar_buffer(b3, self.b3_f)
+
         self.b1_f = self.filtrar_buffer(b1, self.b1_f)
-        self.b3_f = self.filtrar_buffer(b3, self.b3_f)
         self.b4_f = self.filtrar_buffer(b4, self.b4_f)
 
-        # 2. Tendência de Aceleração da Máquina da Frente
-        trend_vout = 0.0
+        # 2. Tendência de Aceleração da Máquina da Frente (EWMA causal sobre derivada)
         if self.v_saida_anterior is not None and delta_t_s > 0:
-            trend_vout = (v_out - self.v_saida_anterior) / float(delta_t_s)
+            trend_vout_bruto = (v_out - self.v_saida_anterior) / max(1.0, float(delta_t_s))
+            self.trend_vout_f = self.alpha_trend_vout * trend_vout_bruto + (1.0 - self.alpha_trend_vout) * self.trend_vout_f
         self.v_saida_anterior = v_out
 
+        trend_vout = self.trend_vout_f
         mu_acelerando = max(0.0, min(1.0, (trend_vout - 20.0) / 100.0))
 
         # 3. Lógica Fuzzy Takagi-Sugeno
@@ -325,7 +344,10 @@ class ControladorVelocidadeV4:
         else:
             b1_alerta = 0.0
 
-        b4_alerta = rampa_trapezoidal(self.b4_f, self.b4_lim - self.antecip_b4, self.b4_lim, 100, 101)
+        if self.tem_b4 and self.b4_lim is not None and self.antecip_b4 is not None:
+            b4_alerta = rampa_trapezoidal(self.b4_f, self.b4_lim - self.antecip_b4, self.b4_lim, 100, 101)
+        else:
+            b4_alerta = 0.0
 
         # Balanço de massa e capacidade de escoamento na saída:
         # Se o Pasteurizador (v_out) está puxando garrafas a plena carga (v_out >= 0.90 * v_nom),
@@ -388,22 +410,26 @@ class ControladorVelocidadeV4:
         escoamento_saida_pleno = (v_out >= 0.85 * v_nom)
         saida_apta_sprint = b3_folgado or escoamento_saida_pleno
 
-        # Condição de entrada no Sprint (Buffer de entrada folgado, saída livre/folgada e enchedora a 100% nominal):
+        # Condição de entrada no Sprint (Buffer de entrada folgado, saída livre/folgada, sem alertas FF e enchedora a 100% nominal):
         cond_entrada_sprint = (
             (self.b2_f >= b2_liga) and
             (self.b3_f <= b3_liga) and
             saida_apta_sprint and
+            (b1_alerta == 0.0) and
+            (b4_alerta == 0.0) and
             (not trava_sprint_bloqueado)
         )
 
         # Condição crítica de desativação imediata (segurança de processo):
         # Desliga se buffers consolidados entrarem em zona de perigo, saída acumular sem escoamento,
-        # ou se a enchedora cair abaixo de 95% nominal
+        # alerta feedforward relevante surgir, ou se a trava da IHM bloquear o Sprint (< 99.5% nominal)
         cond_corte_imediato = (
             (self.b2_f <= self.b2_lim) or
             (self.b3_f >= self.b3_lim) or
             (not b3_folgado and v_out < 0.70 * v_nom) or
-            (v_maquina < 0.95 * v_nom)
+            (b1_alerta >= 0.25) or
+            (b4_alerta >= 0.25) or
+            trava_sprint_bloqueado
         )
 
         if not self.sprint_ativo:
@@ -416,7 +442,9 @@ class ControladorVelocidadeV4:
                 (self.b2_f < b2_desliga) or
                 (self.b3_f > b3_desliga) or
                 (not saida_apta_sprint) or
-                (v_maquina < 0.995 * v_nom)
+                (b1_alerta > 0.0) or
+                (b4_alerta > 0.05) or
+                trava_sprint_bloqueado
             )
             # Desativação imediata para emergências críticas de processo (buffer vazio, saída entupida, desaceleração drástica).
             # Para desativação por histerese normal de B2/B3/v_out, se tempo_minimo_sprint_s > 0, exige o cumprimento do tempo mínimo de permanência (evita oscilação de 10-20s).
@@ -501,9 +529,9 @@ class ControladorVelocidadeV4:
                 m_id = 80  # MAQUINA_SAIDA_LENTA
             elif v_in < 0.85 * v_nom:
                 m_id = 70  # MAQUINA_ENTRADA_LENTA
-            elif w_ff_b4 > 0:
+            elif self.tem_b4 and w_ff_b4 > 0:
                 m_id = 50  # FEEDFORWARD_ALERTA_B4
-            elif self.b1_f < self.b1_lim:
+            elif self.tem_b1 and self.b1_lim is not None and self.b1_f < self.b1_lim:
                 m_id = 40  # FEEDFORWARD_ALERTA_B1
             elif self.b2_f >= self.b2_lim and self.b3_f <= self.b3_lim and v_in >= 0.85 * v_nom and v_out >= 0.85 * v_nom:
                 m_id = 65  # ENCHEDORA_LIMITADA_INTERNAMENTE

@@ -6,7 +6,7 @@ Conecta na API do Grafana (proxy InfluxDB), extrai as séries temporais da linha
 reconstrói o DataFrame no formato tabular wide padronizado (com Timestamp) e salva
 o arquivo CSV no formato exato esperado pelo otimizador matemático (CMA-ES).
 
-Gerado automaticamente pelo modelo V4 em: 2026-12-10 18:30:27
+Gerado automaticamente pelo modelo V4 em: 2026-12-13 13:02:39
 Linha Alvo: 541 | Measurement: itapissuma_541 | Bucket: Segue
 """
 
@@ -239,6 +239,7 @@ def main():
     parser.add_argument("--stop", default="now()", help="Janela final (ex: now(), 2026-09-15)")
     parser.add_argument("--output", default=cfg_dinamica["output"], help="Nome do arquivo CSV de saída")
     parser.add_argument("--status-col", default=cfg_dinamica["col_status"], help="Nome opcional da coluna/tag de status da máquina")
+    parser.add_argument("--intervalo-s", type=int, default=10, help="Passo de amostragem Flux em segundos (padrão: 10s, alinhado ao campo)")
     parser.add_argument("--list", action="store_true", help="Lista os datasources InfluxDB disponíveis no Grafana")
 
     args = parser.parse_args()
@@ -338,10 +339,11 @@ def main():
         fim_iso = b_fim.strftime("%Y-%m-%dT%H:%M:%SZ")
         print(f"   [{idx}/{len(blocos)}] Baixando {ini_iso} até {fim_iso}...", end="", flush=True)
 
+        intervalo_s = max(1, int(args.intervalo_s))
         flux_query = f'''from(bucket: "{args.bucket}")
   |> range(start: {ini_iso}, stop: {fim_iso})
   |> filter(fn: (r) => r._measurement == "{args.measurement}" and ({campos_filtro}))
-  |> aggregateWindow(every: 30s, fn: last, createEmpty: false)
+  |> aggregateWindow(every: {intervalo_s}s, fn: last, createEmpty: false)
   |> group()
   |> pivot(rowKey: ["_time"], columnKey: ["_field", "buffer_name_local", "machine_name_generic"], valueColumn: "_value")
   |> sort(columns: ["_time"])'''
@@ -355,7 +357,7 @@ def main():
                 "queryType": "flux",
                 "refId": "A",
                 "maxDataPoints": 100000,
-                "intervalMs": 30000
+                "intervalMs": intervalo_s * 1000
             }]
         }
 

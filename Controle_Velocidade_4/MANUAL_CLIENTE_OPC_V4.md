@@ -340,7 +340,7 @@ A aplicação possui uma imagem autocontida através do arquivo `Dockerfile` e `
       - PYTHONUNBUFFERED=1
       - MODO_SOMBRA=false                   # false para liberar escrita de setpoint no CLP
       - ESCREVER_HEARTBEAT_MODO_SOMBRA=true # Watchdog ativo
-      - ALPHA_EWMA=0.35                     # Suavização dos buffers (EWMA)
+      - ALPHA_EWMA=0.25                     # Suavização dos buffers (EWMA causal @ 10s)
       - TEMPO_RAMPA_SUBIDA_S=40.0           # Rampa mecânica de aceleração suave
       - TEMPO_RAMPA_DESCIDA_S=40.0          # Rampa mecânica de desaceleração suave
       - HABILITAR_SEGUE_ATIVAR=1            # Aciona a tag de habilitação no CLP (1 = ativado)

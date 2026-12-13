@@ -978,7 +978,84 @@ def test_histerese_sprint_sem_piso_fixo():
     assert ctrl.sprint_ativo is False, f"Sprint deveria desligar em B2=22% (<23.52%), obtido sprint_ativo={ctrl.sprint_ativo}"
     print(f"  ✅ Sprint Desligado em B2=22% (<23.52%): {v3:.0f} CPH")
 
+def test_v41_ewma_trend_vout_10s():
+    print("Testando V4.1 (2.1): EWMA em trend_vout para evitar falso disparo em 10s...")
+    ctrl = ControladorVelocidadeV4(velocidade_nominal=60000, v_atual_inicial=60000, alpha_ewma=1.0)
+    ctrl.b3_lim = 75.0
+    # Ciclo 1: v_out=40000
+    ctrl.calcular_velocidade(50, 50, 78, 50, v_in=60000, v_out=40000, delta_t_s=10.0)
+    # Ciclo 2: pico espúrio curto de +250 CPH em 10s (trend_bruto = 25 CPH/s > 20, mas EWMA 0.5 = 12.5 <= 20)
+    _, m_ruido = ctrl.calcular_velocidade(50, 50, 78, 50, v_in=60000, v_out=40250, delta_t_s=10.0, retornar_motivo=True)
+    assert ctrl.trend_vout_f <= 20.0, f"EWMA deveria amortecer pico curto para <= 20 CPH/s, obtido {ctrl.trend_vout_f}"
+    assert m_ruido != 25, f"Não deve disparar motivo 25 em ruído curto de 10s, obtido {m_ruido}"
+
+    # Ciclos sustentados de aceleração: v_out sobe forte por 2 ciclos -> ultrapassa 20 CPH/s
+    ctrl.calcular_velocidade(50, 50, 78, 50, v_in=60000, v_out=45000, delta_t_s=10.0)
+    _, m_retomada = ctrl.calcular_velocidade(50, 50, 78, 50, v_in=60000, v_out=50000, delta_t_s=10.0, retornar_motivo=True)
+    assert ctrl.trend_vout_f > 20.0 and m_retomada == 25, f"Retomada sustentada deve ativar motivo 25, obtido trend={ctrl.trend_vout_f}, m={m_retomada}"
+    print(f"  ✅ V4.1 (2.1) OK: ruído 10s amortecido ({ctrl.trend_vout_f:.1f} CPH/s na retomada sustentada).")
+
+def test_v41_sprint_bloqueado_por_b1_b4():
+    print("Testando V4.1 (2.2): Bloqueio de Sprint por Alerta Feedforward B1/B4...")
+    ctrl = ControladorVelocidadeV4(velocidade_nominal=60000, v_atual_inicial=60000, alpha_ewma=1.0, tempo_minimo_sprint_s=60.0)
+    # 1. B4 em alerta (b4=92% > 78.56%), mas B2=80% e B3=20% folgados -> Sprint NÃO deve ligar
+    v_b4, m_b4 = ctrl.calcular_velocidade(50, 80, 20, 92, v_in=60000, v_out=60000, v_atual=60000, delta_t_s=10.0)
+    assert ctrl.sprint_ativo is False, f"Sprint deveria estar bloqueado com B4 em alerta, obtido v={v_b4}, m={m_b4}"
+    assert v_b4 <= 60000.0
+
+    # 2. B4 volta ao normal (com B3=50% e v_out=60k -> saida_apta=True) -> Sprint liga;
+    #    depois B4 sobe para alerta forte e v_out=50k -> Sprint desarma sem cabo de guerra (v < 60000)
+    ctrl.calcular_velocidade(50, 80, 50, 40, v_in=60000, v_out=60000, v_atual=60000, delta_t_s=10.0)
+    assert ctrl.sprint_ativo is True
+    v_corte_b4, _ = ctrl.calcular_velocidade(50, 80, 50, 93, v_in=60000, v_out=50000, v_atual=60000, delta_t_s=10.0)
+    assert ctrl.sprint_ativo is False and v_corte_b4 < 60000.0, f"Sprint deve desarmar ao surgir alerta forte em B4, obtido sprint={ctrl.sprint_ativo}, v={v_corte_b4}"
+    print("  ✅ V4.1 (2.2) OK: Bloqueio e desarme por alerta feedforward B1/B4 validados.")
+
+def test_v41_fast_path_b3_e_sincronismo_ewma():
+    print("Testando V4.1 (2.3): Fast-Path Simétrico em B3 e Sincronismo EWMA...")
+    ctrl = ControladorVelocidadeV4(velocidade_nominal=60000, v_atual_inicial=60000, alpha_ewma=0.35)
+    ctrl.calcular_velocidade(50, 50, 60, 50, v_in=60000, v_out=60000, delta_t_s=10.0)
+    b3_antes = ctrl.b3_f
+    # Salto súbito com jusante parada (< 20% nominal): +26% (60 -> 86%)
+    ctrl.calcular_velocidade(50, 50, 86, 50, v_in=60000, v_out=0, delta_t_s=10.0)
+    assert ctrl.b3_f == 86.0, f"Fast-Path B3 deveria atualizar b3_f imediatamente para 86.0 (antes={b3_antes}), obtido {ctrl.b3_f}"
+    # Próximo ciclo normal: EWMA deve partir de 86.0 (não do valor antigo)
+    ctrl.calcular_velocidade(50, 50, 86, 50, v_in=60000, v_out=30000, delta_t_s=10.0)
+    assert ctrl.b3_f == 86.0, f"Estado interno EWMA de B3 não acompanhou o salto: {ctrl.b3_f}"
+    print("  ✅ V4.1 (2.3) OK: Fast-Path B3 imediato e estado EWMA sincronizado.")
+
+def test_v41_desarme_imediato_trava_ihm():
+    print("Testando V4.1 (2.4): Desarme Imediato de sprint_ativo pela Trava da IHM...")
+    ctrl = ControladorVelocidadeV4(velocidade_nominal=60000, v_atual_inicial=60000, alpha_ewma=1.0, tempo_minimo_sprint_s=60.0)
+    # Entra em Sprint a 100%
+    ctrl.calcular_velocidade(50, 80, 20, 20, v_in=60000, v_out=60000, v_atual=60000, delta_t_s=10.0)
+    assert ctrl.sprint_ativo is True
+    # Operador reduz na IHM para 97% (58.200 CPH: faixa 95%..99.5%) logo no ciclo seguinte (10s < 60s)
+    v_red, m_red = ctrl.calcular_velocidade(50, 80, 20, 20, v_in=60000, v_out=60000, v_atual=58200, delta_t_s=10.0)
+    assert ctrl.sprint_ativo is False, f"sprint_ativo deveria desarmar imediatamente com IHM em 97% (v_atual=58200), obtido sprint_ativo={ctrl.sprint_ativo}"
+    assert ctrl.sprint_ativo is False and ctrl.tempo_em_sprint_s == 0.0 and v_red <= 60000.0 and m_red != 1
+    print("  ✅ V4.1 (2.4) OK: Trava da IHM em 97% desarmou sprint_ativo imediatamente sem aguardar 60s.")
+
+def test_v41_topologia_sem_b4():
+    print("Testando V4.1 (3.1): Topologia sem Buffer B4 (tem_b4=False)...")
+    ctrl = ControladorVelocidadeV4(velocidade_nominal=60000, v_atual_inicial=60000, alpha_ewma=1.0)
+    ctrl.tem_b4 = False
+    ctrl.b4_lim = None
+    ctrl.antecip_b4 = None
+    # Mesmo com B4=99%, sem B4 na linha não pode reduzir nem bloquear Sprint
+    v, m = ctrl.calcular_velocidade(50, 80, 20, 99.0, v_in=60000, v_out=60000, v_atual=60000, delta_t_s=10.0)
+    assert ctrl.sprint_ativo is True and v > 60000.0 and m == 1, f"Sem B4, B4=99% não deve atuar nem bloquear Sprint, obtido v={v}, m={m}"
+    # Com B1=50, B2=50, B3=50, B4=99 e v_out=40k (mas B3=50 >= folga -> motivo 80, sem erro em b4_lim=None)
+    v2, m2 = ctrl.calcular_velocidade(50, 50, 50, 99.0, v_in=60000, v_out=40000, v_atual=60000, delta_t_s=10.0)
+    assert m2 != 50 and v2 <= 60000.0, f"Sem B4, motivo não pode ser 50 (B4), obtido v={v2}, m={m2}"
+    print(f"  ✅ V4.1 (3.1) OK: tem_b4=False ignora B4=99% com segurança (Sprint={v:.0f}, Motivo saída lenta={m2}).")
+
 if __name__ == "__main__":
+    test_v41_topologia_sem_b4()
+    test_v41_ewma_trend_vout_10s()
+    test_v41_sprint_bloqueado_por_b1_b4()
+    test_v41_fast_path_b3_e_sincronismo_ewma()
+    test_v41_desarme_imediato_trava_ihm()
     test_histerese_sprint_sem_piso_fixo()
     test_modulacao_profunda_estagio_2()
     test_desacoplamento_inteligente_travas_1_e_3()
